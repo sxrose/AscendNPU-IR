@@ -15,6 +15,8 @@ The analysis answers one question per vector value: **which lanes of this value 
 
 A value is *tracked* when it is reachable from a *tracked root* — a value whose producing operation was registered by the client as a producer (for example, a masked `vector.transfer_read`, where masked-off lanes hold only the padding value). Values derived from tracked values (elementwise results, subvectors, shuffles, transposes) and values forwarding tracked values across control flow are tracked as well. Every other value answers conservatively: `mayBeUsed` returns true for every lane and `isCompletelyUnused` returns false.
 
+A *meaningful produced value* is the value the operation exists to produce, per lane. For `vector.transfer_read` that is the memory element the lane would read; a lane disabled by the mask reads nothing and its result is the op's `padding` argument, a placeholder the program already holds. Such lanes are reported inactive by the producer callback. The same notion covers any producer-defined placeholder (garbage, undefined values): the analysis only ever certifies that the op's real production for the lane is unobserved — uses of the placeholder bits themselves are the client's responsibility.
+
 The analysis is **flow-insensitive** and computes a *may-be-used* approximation: a lane bit is set when any use in the function, through any control-flow path, may observe that lane. It never claims a lane is unused merely because one particular path ignores it.
 
 The analysis lives in side tables only; it never mutates the IR.
@@ -143,6 +145,6 @@ The suite covers: masks for simple values; producer registration; inactive-lane 
 
 - Only statically shaped, non-scalable `VectorType` values are tracked; everything else answers conservatively.
 - The analysis has no built-in producers. Without a registered producer nothing is tracked and every query is conservative.
-- The mask is a may-be-used approximation. "Lane unused" certifies that no *meaningful produced value* is observed; the producer callback must report lanes that hold padding, garbage, or undefined values as inactive for this to be exploitable.
+- The mask is a may-be-used approximation. "Lane unused" certifies that no *meaningful produced value* is observed; the producer callback must report lanes that hold padding, garbage, or undefined values as inactive for this to be exploitable. Observation of an inactive lane's padding value does **not** count as use — so a client eliminating a producer must still account for downstream uses of the padding itself, for example by replacing the producer with its padding value, or by proving those uses dead separately.
 - Demand is per function. Cross-function information (callee behavior) is not inferred; call boundaries without matching models fall back to conservative demand.
 - The analysis is sound on any IR, but its precision depends on the registered models. An op with no usage model and no dependency model demands all lanes of its vector operands.

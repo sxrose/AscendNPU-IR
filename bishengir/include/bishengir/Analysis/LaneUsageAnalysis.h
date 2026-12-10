@@ -103,7 +103,12 @@ public:
   /// derived values and aliases return their shared class demand.
   const llvm::BitVector *getLaneUsage(mlir::Value v) const;
 
-  /// Returns true if lane `lane` of `v` may be used. Untracked -> true.
+  /// Returns true if the meaningful produced value of lane `lane` of `v`
+  /// may be used. A producer-reported inactive lane answers false even
+  /// when its padding value is observed downstream: the query certifies
+  /// that the produced value is unused, not that no bit from the lane
+  /// flows anywhere. A client erasing a producer must still account for
+  /// uses of the lane's actual (padding) value. Untracked -> true.
   bool mayBeUsed(mlir::Value v, unsigned lane) const;
 
   /// Returns true if `v` is tracked and no meaningful produced lane value is
