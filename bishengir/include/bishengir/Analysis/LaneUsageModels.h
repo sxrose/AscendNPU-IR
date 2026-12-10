@@ -15,10 +15,10 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// Initial standard-dialect external models for the lane-usage analysis
-// (design doc section 5.4). These models describe value dependencies only;
-// they do not assert that an operation is safe to erase. Clients register
-// them explicitly; nothing is attached implicitly.
+// Initial standard-dialect external models for the lane-usage analysis.
+// These models describe value dependencies only; they do not assert that an
+// operation is safe to erase. Clients register them explicitly; nothing is
+// attached implicitly.
 //
 //===----------------------------------------------------------------------===//
 
@@ -49,9 +49,9 @@ void markLanesDisabledByConstantMask(mlir::vector::TransferReadOp read,
 
 } // namespace lane_usage
 
-/// Producer callback for `vector.transfer_read` (design doc 5.1): lanes
-/// disabled by a constant mask hold the padding value, not memory contents,
-/// and are reported as inactive. Not built into the analysis core.
+/// Producer callback for `vector.transfer_read`: lanes disabled by a constant
+/// mask hold the padding value, not memory contents, and are reported as
+/// inactive. Not built into the analysis core.
 LaneProducerFn makeTransferReadProducer();
 
 } // namespace bishengir

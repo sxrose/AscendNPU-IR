@@ -15,9 +15,9 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// C++ GTest coverage for the generic vector lane-usage analysis, following
-// lane-usage-analysis-design-doc.md section 8. No lit tests, no IR-attribute
-// output: every case asserts query results through the C++ API.
+// C++ GTest coverage for the generic vector lane-usage analysis. No lit
+// tests, no IR-attribute output: every case asserts query results through
+// the C++ API.
 //
 // Mask strings are written left to right as lane 0 .. lane N-1, so "0100" on
 // a four-lane vector means only lane 1 may be used.
@@ -44,7 +44,6 @@
 #include "mlir/Pass/PassManager.h"
 
 #include "llvm/ADT/APFloat.h"
-#include "llvm/ADT/SmallString.h"
 #include "llvm/ADT/StringRef.h"
 
 #include "gtest/gtest.h"

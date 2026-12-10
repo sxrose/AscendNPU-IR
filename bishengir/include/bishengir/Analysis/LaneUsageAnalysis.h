@@ -18,7 +18,6 @@
 // Flow-insensitive, function-anchored analysis that computes a lane-usage
 // `BitVector` for tracked fixed-width vector values: bit 0 means the lane's
 // meaningful produced value is certainly not used, bit 1 means it may be used.
-// See lane-usage-analysis-design-doc.md for the full specification.
 //
 // The core is dialect- and architecture-neutral. Producers are registered by
 // the client through `Options`; consumer demand and derivation semantics come
