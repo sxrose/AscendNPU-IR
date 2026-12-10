@@ -52,6 +52,8 @@ LaneUsageAnalysis analysis(funcOp, options);
 
 A producer is a callback (`LaneProducerFn`) invoked for each result of the registered op. It receives a pre-sized all-zero bit-vector and sets the lanes known to hold no meaningful value (for `vector.transfer_read`: lanes disabled by a statically constant mask). Returning failure leaves the result untracked. Registering the same op name twice is a fatal configuration error.
 
+The callback *defines* what "meaningful" means, so two views of the same op are available: the **memory-read view** (`makeTransferReadProducer()`, masked lanes are placeholders) and the **bit-pattern view**, where every produced lane is meaningful and the analysis answers plain value-level deadness — "is any produced bit of this vector observed at all" — for clients analyzing vector values rather than the work an operation had to do. Register `makeAllLanesMeaningfulProducer()` (or any callback that leaves the bit-vector clear) for the bit-pattern view. Both views can coexist in one pass as two differently-configured analysis subclasses; each `Options` configuration gets its own analysis-manager cache.
+
 ### Terminal Demand (`LaneUsageOpInterface`)
 
 Implemented by operations that consume vector lanes without producing a derived vector (stores, scalar reductions, or dialect-specific consumers). `getUsedLanes(OpOperand&, BitVector&)` sets the lanes of that operand which may be observed. Returning failure falls back to demanding all lanes of the operand.

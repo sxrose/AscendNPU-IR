@@ -547,6 +547,32 @@ module {
   EXPECT_FALSE(holder.analysis->mayBeUsed(v, 1));
 }
 
+TEST(LaneUsageInactiveLanes, AllLanesMeaningfulTracksPaddingValue) {
+  constexpr llvm::StringLiteral kIR = R"mlir(
+module {
+  func.func @test(%mem: memref<4xf32>) -> f32 {
+    %c0 = arith.constant 0 : index
+    %pad = arith.constant 0.0 : f32
+    %mask = arith.constant dense<[true, false, true, false]> : vector<4xi1>
+    %v = vector.transfer_read %mem[%c0], %pad, %mask
+        : memref<4xf32>, vector<4xf32>
+    %e = vector.extract %v[1] : f32 from vector<4xf32>
+    return %e : f32
+  }
+}
+)mlir";
+  LaneUsageAnalysis::Options options;
+  options.addProducer<vector::TransferReadOp>(
+      bishengir::makeAllLanesMeaningfulProducer());
+  AnalysisHolder holder = analyze(kIR, options);
+  Value v = findTransferRead(holder.func);
+  // The bit-pattern view: no lane is a placeholder, so the masked-off lane
+  // is an ordinary tracked lane and the extract demands it.
+  expectMask(*holder.analysis, v, "0100");
+  EXPECT_TRUE(holder.analysis->mayBeUsed(v, 1));
+  EXPECT_FALSE(holder.analysis->isCompletelyUnused(v));
+}
+
 //===----------------------------------------------------------------------===//
 // Control flow, loops, nested regions
 //===----------------------------------------------------------------------===//

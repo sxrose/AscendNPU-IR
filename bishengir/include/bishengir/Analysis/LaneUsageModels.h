@@ -54,6 +54,12 @@ void markLanesDisabledByConstantMask(mlir::vector::TransferReadOp read,
 /// inactive. Not built into the analysis core.
 LaneProducerFn makeTransferReadProducer();
 
+/// Producer callback that reports no lane as inactive: every lane of the
+/// result is meaningful. Use for value-level (bit-pattern) deadness queries,
+/// where the client analyzes the produced vector values rather than the work
+/// an operation had to do, e.g. plain DCE of vector computation chains.
+LaneProducerFn makeAllLanesMeaningfulProducer();
+
 } // namespace bishengir
 
 #endif // BISHENGIR_ANALYSIS_LANEUSAGEMODELS_H

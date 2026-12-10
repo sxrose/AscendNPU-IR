@@ -529,6 +529,11 @@ LaneProducerFn bishengir::makeTransferReadProducer() {
   };
 }
 
+LaneProducerFn bishengir::makeAllLanesMeaningfulProducer() {
+  // `inactive` arrives pre-sized and all zero: nothing to report.
+  return [](OpResult, llvm::BitVector &) -> LogicalResult { return success(); };
+}
+
 //===----------------------------------------------------------------------===//
 // registerLaneUsageModels
 //===----------------------------------------------------------------------===//

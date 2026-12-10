@@ -44,7 +44,10 @@ namespace bishengir {
 /// Producer callback. `inactive` is passed pre-sized with one bit per lane of
 /// the result and all zero; the callback sets the lanes known to hold no
 /// meaningful value and returns success. Failure means the result is not a
-/// tracked root. Leaving `inactive` all zero is always legal.
+/// tracked root. Leaving `inactive` all zero is always legal and makes the
+/// analysis track the produced value of every lane itself (the bit-pattern
+/// view); a callback reporting placeholders defines the opposite view, e.g.
+/// the memory-read view for masked reads.
 ///
 /// The callback is only consulted for results of ops registered through
 /// `LaneUsageAnalysis::Options::addProducer`. Success on a result that is not
