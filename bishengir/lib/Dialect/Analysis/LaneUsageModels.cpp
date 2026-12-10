@@ -168,7 +168,6 @@ struct ExtractLaneDependencyModel
         sourceVec->getShape().size())
       return failure();
 
-    // The source vector is operand 0 of vector.extract.
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j) {
       llvm::SmallVector<int64_t> sourceCoords = *position;
       llvm::SmallVector<int64_t> resultCoords =
@@ -215,7 +214,6 @@ struct ExtractStridedSliceLaneDependencyModel
     if (llvm::to_vector<4>(resultVec->getShape()) != expectedShape)
       return failure();
 
-    // The source vector is operand 0 of vector.extract_strided_slice.
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j) {
       llvm::SmallVector<int64_t> resultCoords =
           rowMajorCoords(resultVec->getShape(), j);
@@ -259,7 +257,6 @@ struct ShuffleLaneDependencyModel
         (int64_t)mask.size() != resultVec->getShape()[0])
       return failure();
 
-    // v1/v2 are operands 0/1 of vector.shuffle.
     unsigned v1Idx = 0, v2Idx = 1;
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j) {
       llvm::SmallVector<int64_t> resultCoords =
@@ -318,7 +315,6 @@ struct TransposeLaneDependencyModel
       if (permutation[d] < 0 || permutation[d] >= (int64_t)rank)
         return failure();
 
-    // The source vector is operand 0 of vector.transpose.
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j) {
       llvm::SmallVector<int64_t> resultCoords =
           rowMajorCoords(resultVec->getShape(), j);
@@ -352,7 +348,6 @@ struct ShapeCastLaneDependencyModel
     if (getNumLanes(*resultVec) != getNumLanes(*sourceVec))
       return failure();
 
-    // The source vector is operand 0 of vector.shape_cast.
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j)
       deps.setDependency(/*operandIdx=*/0, j, j);
     return success();
@@ -385,7 +380,6 @@ struct BroadcastLaneDependencyModel
         return failure();
     }
 
-    // The source is operand 0 of vector.broadcast.
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j) {
       llvm::SmallVector<int64_t> resultCoords =
           rowMajorCoords(resultVec->getShape(), j);
