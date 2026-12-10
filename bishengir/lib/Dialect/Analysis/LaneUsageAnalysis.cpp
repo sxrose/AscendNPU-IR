@@ -212,17 +212,20 @@ struct LaneUsageAnalysis::Impl {
       // moved its dependency records, so resolve the current representative
       // or the bits would be dropped against an emptied record list.
       unsigned rep = find(item.classId);
-      for (const DependencyRecord &dep : classes[rep].deps) {
+      // Re-read each record instead of holding a reference: inserting a
+      // source class below can reallocate `classes`.
+      for (unsigned k = 0, e = classes[rep].deps.size(); k != e; ++k) {
+        const DependencyRecord &dep = classes[rep].deps[k];
         llvm::BitVector mapped = mapBackward(dep, item.newBits);
         if (mapped.none())
           continue;
-        unsigned rep = find(ensureClass(dep.source));
-        mapped.reset(classes[rep].demand);
+        unsigned srcRep = find(ensureClass(dep.source));
+        mapped.reset(classes[srcRep].demand);
         if (mapped.none())
           continue;
-        classes[rep].demand |= mapped;
-        updateExposed(rep, mapped);
-        work.push_back({rep, std::move(mapped)});
+        classes[srcRep].demand |= mapped;
+        updateExposed(srcRep, mapped);
+        work.push_back({srcRep, std::move(mapped)});
       }
     }
   }
