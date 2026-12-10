@@ -34,8 +34,15 @@ def LaneUsageOpInterface : OpInterface<"LaneUsageOpInterface"> {
     a LaneDependencyOpInterface model do not have to be repeated here.
 
     Implementations must never under-report: every lane whose meaningful
-    value the op may observe must be set in `used`. Returning `failure()` is
-    always legal and makes the caller assume all lanes.
+    value the op may observe must be set in `used`. For an op whose results
+    derive from operands, that includes every operand lane that may flow
+    into any result — a usage model is trusted as a complete description of
+    the op's observation and no separate provenance is attempted. Result-less
+    ops (stores, reductions) are the natural fit; for pure derivations
+    prefer LaneDependencyOpInterface, whose coverage the caller checks.
+
+    Returning `failure()` is always legal and makes the caller assume all
+    lanes.
   }];
   let cppNamespace = "::bishengir";
 

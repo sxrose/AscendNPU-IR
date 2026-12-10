@@ -1867,7 +1867,13 @@ module {
 )mlir";
 
 TEST(LaneUsageInterfaceContracts, UsageInterfaceSuccess) {
-  // With only a LaneUsageOpInterface model, addf is a terminal consumer.
+  // The analysis trusts a usage model as a complete description of how
+  // the op observes its operands: this deliberately under-reporting model
+  // claims addf observes only lane 2, and no separate provenance is
+  // attempted, so lane 0 (which actually flows through %d to the extract)
+  // is answered unused. A usage model on an op whose results derive from
+  // operands must report every operand lane feeding any result — never
+  // under-report — or the answers are as wrong as this one.
   AnalysisHolder noUse =
       analyze(kAddfIR, constantProducerOptions(), /*withModels=*/false,
               [](MLIRContext &ctx) {
@@ -1875,6 +1881,28 @@ TEST(LaneUsageInterfaceContracts, UsageInterfaceSuccess) {
               });
   Value v = findOp<arith::ConstantOp>(noUse.func).getResult();
   expectMask(*noUse.analysis, v, "0010");
+}
+
+TEST(LaneUsageInterfaceContracts, UsageInterfaceOnResultlessOpIsPrecise) {
+  constexpr llvm::StringLiteral kIR = R"mlir(
+module {
+  func.func @test(%mem: memref<4xf32>) {
+    %c0 = arith.constant 0 : index
+    %v = arith.constant dense<0.0> : vector<4xf32>
+    vector.store %v, %mem[%c0] : memref<4xf32>, vector<4xf32>
+    return
+  }
+}
+)mlir";
+  // A result-less op is fully described by its usage model alone: the
+  // fallback is skipped and only the modeled lanes are demanded.
+  AnalysisHolder holder =
+      analyze(kIR, constantProducerOptions(), /*withModels=*/false,
+              [](MLIRContext &ctx) {
+                vector::StoreOp::attachInterface<Lane2UsageModel>(ctx);
+              });
+  Value v = findOp<arith::ConstantOp>(holder.func, 1).getResult();
+  expectMask(*holder.analysis, v, "0010");
 }
 
 TEST(LaneUsageInterfaceContracts, UsageInterfaceFailure) {
@@ -1920,6 +1948,37 @@ TEST(LaneUsageInterfaceContracts, FailingDependencyModelIsConservative) {
   Value unknownD = findOp<func::CallOp>(unknown.func).getResult(0);
   expectMask(*unknown.analysis, unknownV, "1111");
   expectUntracked(*unknown.analysis, unknownD);
+}
+
+constexpr llvm::StringLiteral kMixedResultCallIR = R"mlir(
+module {
+  func.func private @callee(vector<4xf32>) -> (vector<4xf32>, i32)
+  func.func @test() -> i32 {
+    %v = arith.constant dense<0.0> : vector<4xf32>
+    %r:2 = func.call @callee(%v)
+        : (vector<4xf32>) -> (vector<4xf32>, i32)
+    %e = vector.extract %r#0[0] : f32 from vector<4xf32>
+    return %r#1 : i32
+  }
+}
+)mlir";
+
+TEST(LaneUsageInterfaceContracts, UnmodeledScalarResultKeepsFallback) {
+  // The dependency model covers the vector result, but the scalar result's
+  // derivation is never asked about: without full result coverage the
+  // conservative fallback still demands every operand lane, regardless of
+  // the map's precision.
+  AnalysisHolder holder =
+      analyze(kMixedResultCallIR, constantProducerOptions(),
+              /*withModels=*/true, [](MLIRContext &ctx) {
+                func::CallOp::attachInterface<ReverseDependencyModel>(ctx);
+              });
+  Value v = findOp<arith::ConstantOp>(holder.func).getResult();
+  Value r0 = findOp<func::CallOp>(holder.func).getResult(0);
+  // With only the vector result the map would give "0001"; the scalar
+  // sibling result forfeits that precision.
+  expectMask(*holder.analysis, v, "1111");
+  expectMask(*holder.analysis, r0, "1000");
 }
 
 TEST(LaneUsageInterfaceContracts, InactiveRootThroughDerivedAndAlias) {

@@ -493,20 +493,26 @@ struct LaneUsageAnalysis::Impl {
     bool hasDependencyIface = isa<LaneDependencyOpInterface>(op);
     if (hasDependencyIface)
       handleDependencyModels(op);
-    bool hasVectorResult = llvm::any_of(op->getResultTypes(), [](Type t) {
-      return getTrackableVecType(t).has_value();
-    });
 
     // Direct terminal observations, independent of result models.
     bool hasUsageIface = isa<LaneUsageOpInterface>(op);
     if (hasUsageIface)
       handleDirectObservations(op);
 
-    // Everything left is an unknown use. Operands whose contribution was
-    // described (by the usage interface, or by a dependency model attempt
-    // for a vector result) do not take the generic path; a successful
-    // model for one result never suppresses fallback for another.
-    if (!hasUsageIface && !(hasDependencyIface && hasVectorResult)) {
+    // Everything left is an unknown use. A usage model is trusted as a
+    // complete description of how the op observes its operands (including
+    // any lanes flowing through to results; see the interface contract),
+    // so it suppresses the generic path by itself. A dependency model
+    // alone describes only provenance of trackable vector results, so it
+    // suppresses the path only when it was attempted for every result:
+    // with a scalar or scalable sibling result nobody describes how the
+    // operands may flow into it, and the op stays conservative.
+    bool skipFallback =
+        hasUsageIface || (hasDependencyIface && op->getNumResults() != 0 &&
+                          llvm::all_of(op->getResultTypes(), [](Type t) {
+                            return getTrackableVecType(t).has_value();
+                          }));
+    if (!skipFallback) {
       for (unsigned i = 0, e = op->getNumOperands(); i != e; ++i) {
         if (forwarded[i])
           continue;
