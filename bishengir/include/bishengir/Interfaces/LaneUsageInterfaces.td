@@ -17,8 +17,7 @@
 //
 // Interfaces for the generic vector lane-usage analysis. Terminal consumer
 // demand is described by LaneUsageOpInterface; result-to-operand lane
-// provenance is described by LaneDependencyOpInterface. See
-// lane-usage-analysis-design-doc.md sections 5.2 and 5.3 for the contracts.
+// provenance is described by LaneDependencyOpInterface.
 //
 //===----------------------------------------------------------------------===//
 

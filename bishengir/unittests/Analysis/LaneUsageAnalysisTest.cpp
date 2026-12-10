@@ -140,7 +140,7 @@ Value findTransferRead(Operation *func, unsigned index = 0) {
   return findOp<vector::TransferReadOp>(func, index).getVector();
 }
 
-// Mask string, lane 0 first (8.1 test-helper notation).
+// Mask string, lane 0 first.
 std::string maskString(const llvm::BitVector &mask) {
   std::string result;
   for (unsigned i = 0; i < mask.size(); ++i)
@@ -184,7 +184,7 @@ std::optional<VectorType> trackable(Type t) {
 }
 
 //===----------------------------------------------------------------------===//
-// 8.2 Simple values, scalar operations, full versus partial use
+// Simple values, scalar operations, full versus partial use
 //===----------------------------------------------------------------------===//
 
 TEST(LaneUsageSimpleValues, ScalarOnlyFunctionHasNoTrackedValues) {
@@ -374,7 +374,7 @@ module {
 }
 
 //===----------------------------------------------------------------------===//
-// 8.2 Producer registration
+// Producer registration
 //===----------------------------------------------------------------------===//
 
 TEST(LaneUsageProducerRegistration, EmptyRegistryIsConservative) {
@@ -466,7 +466,7 @@ TEST(LaneUsageProducerRegistration, DuplicateRegistrationIsFatal) {
 #endif
 
 //===----------------------------------------------------------------------===//
-// 8.2 Inactive lanes
+// Inactive lanes
 //===----------------------------------------------------------------------===//
 
 TEST(LaneUsageInactiveLanes, ConstantMaskFiltersExposedMask) {
@@ -548,7 +548,7 @@ module {
 }
 
 //===----------------------------------------------------------------------===//
-// 8.3 Control flow, loops, nested regions
+// Control flow, loops, nested regions
 //===----------------------------------------------------------------------===//
 
 TEST(LaneUsageControlFlow, CondBrBothEdgesShareClass) {
@@ -948,7 +948,7 @@ module {
 }
 
 //===----------------------------------------------------------------------===//
-// 8.3 Defensive control flow, built through C++ without verification
+// Defensive control flow, built through C++ without verification
 //===----------------------------------------------------------------------===//
 
 struct Built {
@@ -991,8 +991,7 @@ TEST(LaneUsageDefensiveControlFlow, TypeChangingEdgeFallsBack) {
   Value v = b.create<arith::ConstantOp>(
       loc, DenseElementsAttr::get(f32Vec, APFloat(0.0f)));
   Block *mismatch = b.createBlock(&built.func.getBody());
-  // Equal lane counts, different element types: not identity forwarding
-  // (the required regression from 8.3).
+  // Equal lane counts, different element types: not identity forwarding.
   mismatch->addArgument(VectorType::get({4}, b.getI32Type()), loc);
   b.create<func::ReturnOp>(loc, ValueRange{v});
   b.setInsertionPointToEnd(&built.func.getBody().front());
@@ -1175,7 +1174,7 @@ TEST(LaneUsageDefensiveControlFlow, UnenumeratedEdgeGetsFallback) {
 }
 
 //===----------------------------------------------------------------------===//
-// 8.4 Derived values and lane-dependency maps (parsed IR)
+// Derived values and lane-dependency maps (parsed IR)
 //===----------------------------------------------------------------------===//
 
 TEST(LaneUsageDerived, ElementwiseTwoTrackedOperands) {
@@ -1395,7 +1394,7 @@ module {
 }
 
 //===----------------------------------------------------------------------===//
-// 8.4 Exhaustive single-lane mapping checks against independent tables
+// Exhaustive single-lane mapping checks against independent tables
 //===----------------------------------------------------------------------===//
 
 AnalysisHolder analyzeExtractOf(llvm::StringRef ir) {
@@ -1576,7 +1575,7 @@ TEST(LaneUsageModelTables, ShapeCastEveryLane) {
 }
 
 //===----------------------------------------------------------------------===//
-// 8.4 Interface contracts through external models on standard ops
+// Interface contracts through external models on standard ops
 //===----------------------------------------------------------------------===//
 
 // result 0 identity from every same-shaped vector operand; result 1 fails.
@@ -1947,7 +1946,7 @@ module {
 }
 
 //===----------------------------------------------------------------------===//
-// 8.5 Edge cases and conservative behavior
+// Edge cases and conservative behavior
 //===----------------------------------------------------------------------===//
 
 TEST(LaneUsageInactiveLanes, MaskThroughPermutationMap) {
@@ -2132,7 +2131,7 @@ module {
 }
 
 //===----------------------------------------------------------------------===//
-// 8.6 Correctness invariants and analysis lifetime
+// Correctness invariants and analysis lifetime
 //===----------------------------------------------------------------------===//
 
 TEST(LaneUsageInvariants, MonotoneUnderAddedUses) {
@@ -2233,7 +2232,7 @@ module {
 }
 
 //===----------------------------------------------------------------------===//
-// 8.6 Analysis lifetime (AnalysisManager)
+// Analysis lifetime (AnalysisManager)
 //===----------------------------------------------------------------------===//
 
 constexpr llvm::StringLiteral kLifetimeIR = R"mlir(
@@ -2249,7 +2248,7 @@ module {
 }
 )mlir";
 
-// Configured analysis with a construction counter (8.6 test harness).
+// Configured analysis with a construction counter.
 // Everything here lives in an anonymous namespace, so explicit MLIR
 // TypeIDs are defined in-class for the passes and cached analyses.
 struct CountingAnalysis : public LaneUsageAnalysis {
