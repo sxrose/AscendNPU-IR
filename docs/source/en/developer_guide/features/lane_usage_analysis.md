@@ -25,7 +25,7 @@ The analysis performs one ordered walk over the function plus a local monotone p
 
 The state model has three parts:
 
-1. **Alias classes.** Values that forward a tracked value across control flow (block arguments at branch targets, region entry arguments, loop-carried values, function call arguments and results where types match exactly) are grouped into union-find alias classes. A class requires complete type equality, so all members share one lane count and one demand mask. The class mask is the bitwise OR of all demand seen by any member; bits are only ever set, never cleared.
+1. **Alias classes.** Values that forward a tracked value across control flow (block arguments at branch targets, region entry arguments, loop-carried values) are grouped into union-find alias classes. A class requires complete type equality, so all members share one lane count and one demand mask. The class mask is the bitwise OR of all demand seen by any member; bits are only ever set, never cleared. Call boundaries are not aliased: without a client-supplied dependency model, a call conservatively demands all lanes of its vector operands and gives its results no provenance.
 
 2. **Lane-demand propagation.** Demand originates at terminal uses (operations that consume a vector lane, such as `vector.store`, `vector.transfer_write`, or any op with a usage model) and flows backward. A *lane-dependency record* maps demand on a derived value back to demand on its source: for example, demand on lane `j` of a `vector.shuffle` result maps to lane `mask[j]` of the selected operand. Demand is propagated through a worklist until no new bit appears; cycles (loop-carried dependencies) terminate because the lattice is monotone — bits only turn on.
 
