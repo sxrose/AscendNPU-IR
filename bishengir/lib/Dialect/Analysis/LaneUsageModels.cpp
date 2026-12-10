@@ -68,10 +68,6 @@ llvm::SmallVector<int64_t> rowMajorCoords(ArrayRef<int64_t> shape,
   return coords;
 }
 
-bool sameShape(VectorType a, VectorType b) {
-  return a.getShape() == b.getShape();
-}
-
 /// I64ArrayAttr-typed op attributes arrive as ArrayAttr of IntegerAttr.
 llvm::SmallVector<int64_t> toInt64Array(ArrayAttr attr) {
   llvm::SmallVector<int64_t> result;
@@ -100,7 +96,7 @@ struct ElementwiseLaneDependencyModel
       auto operandVec = getTrackableVecType(operand.get().getType());
       if (!operandVec)
         continue; // Scalar operands contribute no lanes.
-      if (!sameShape(*operandVec, *vec))
+      if (operandVec->getShape() != vec->getShape())
         return failure();
       for (unsigned j = 0; j != lanes; ++j)
         deps.setDependency(operand.getOperandNumber(), j, j);
@@ -173,7 +169,6 @@ struct ExtractLaneDependencyModel
       return failure();
 
     // The source vector is operand 0 of vector.extract.
-    unsigned operandIdx = extract->getOpOperand(0).getOperandNumber();
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j) {
       llvm::SmallVector<int64_t> sourceCoords = *position;
       llvm::SmallVector<int64_t> resultCoords =
@@ -182,7 +177,7 @@ struct ExtractLaneDependencyModel
       int64_t lane = rowMajorOffset(sourceVec->getShape(), sourceCoords);
       if (lane < 0 || lane >= (int64_t)getNumLanes(*sourceVec))
         return failure();
-      deps.setDependency(operandIdx, j, (unsigned)lane);
+      deps.setDependency(/*operandIdx=*/0, j, (unsigned)lane);
     }
     return success();
   }
@@ -221,7 +216,6 @@ struct ExtractStridedSliceLaneDependencyModel
       return failure();
 
     // The source vector is operand 0 of vector.extract_strided_slice.
-    unsigned operandIdx = base->getOpOperand(0).getOperandNumber();
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j) {
       llvm::SmallVector<int64_t> resultCoords =
           rowMajorCoords(resultVec->getShape(), j);
@@ -235,7 +229,7 @@ struct ExtractStridedSliceLaneDependencyModel
       int64_t lane = rowMajorOffset(sourceVec->getShape(), sourceCoords);
       if (lane < 0 || lane >= (int64_t)getNumLanes(*sourceVec))
         return failure();
-      deps.setDependency(operandIdx, j, (unsigned)lane);
+      deps.setDependency(/*operandIdx=*/0, j, (unsigned)lane);
     }
     return success();
   }
@@ -325,7 +319,6 @@ struct TransposeLaneDependencyModel
         return failure();
 
     // The source vector is operand 0 of vector.transpose.
-    unsigned operandIdx = base->getOpOperand(0).getOperandNumber();
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j) {
       llvm::SmallVector<int64_t> resultCoords =
           rowMajorCoords(resultVec->getShape(), j);
@@ -335,7 +328,7 @@ struct TransposeLaneDependencyModel
       int64_t lane = rowMajorOffset(sourceVec->getShape(), sourceCoords);
       if (lane < 0 || lane >= (int64_t)getNumLanes(*sourceVec))
         return failure();
-      deps.setDependency(operandIdx, j, (unsigned)lane);
+      deps.setDependency(/*operandIdx=*/0, j, (unsigned)lane);
     }
     return success();
   }
@@ -360,9 +353,8 @@ struct ShapeCastLaneDependencyModel
       return failure();
 
     // The source vector is operand 0 of vector.shape_cast.
-    unsigned operandIdx = base->getOpOperand(0).getOperandNumber();
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j)
-      deps.setDependency(operandIdx, j, j);
+      deps.setDependency(/*operandIdx=*/0, j, j);
     return success();
   }
 };
@@ -394,7 +386,6 @@ struct BroadcastLaneDependencyModel
     }
 
     // The source is operand 0 of vector.broadcast.
-    unsigned operandIdx = base->getOpOperand(0).getOperandNumber();
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j) {
       llvm::SmallVector<int64_t> resultCoords =
           rowMajorCoords(resultVec->getShape(), j);
@@ -408,7 +399,7 @@ struct BroadcastLaneDependencyModel
       int64_t lane = rowMajorOffset(sourceVec->getShape(), sourceCoords);
       if (lane < 0 || lane >= (int64_t)getNumLanes(*sourceVec))
         return failure();
-      deps.setDependency(operandIdx, j, (unsigned)lane);
+      deps.setDependency(/*operandIdx=*/0, j, (unsigned)lane);
     }
     return success();
   }

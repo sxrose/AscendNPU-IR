@@ -46,11 +46,6 @@ namespace bishengir {
 //===----------------------------------------------------------------------===//
 
 LaneUsageAnalysis::Options &
-LaneUsageAnalysis::Options::addProducer(OperationName name, LaneProducerFn fn) {
-  return addProducer(name.getStringRef(), std::move(fn));
-}
-
-LaneUsageAnalysis::Options &
 LaneUsageAnalysis::Options::addProducer(StringRef name, LaneProducerFn fn) {
   if (!producers.insert({name, std::move(fn)}).second)
     llvm::report_fatal_error("LaneUsageAnalysis: producer already "
@@ -319,32 +314,36 @@ struct LaneUsageAnalysis::Impl {
     }
   }
 
+  // Merges one forwarded operand range against the receiving inputs. The
+  // interface contract guarantees an operand subrange of the op; asking the
+  // range for its begin index avoids any value-matching ambiguity when the
+  // same SSA value is used by several operands. Forwarded operands without a
+  // receiving input are malformed: demand them conservatively instead of
+  // leaving them unhandled.
+  void mergeForwardedRange(OperandRange forwardedRange, ValueRange inputs,
+                           llvm::SmallVector<bool> &forwarded) {
+    if (forwardedRange.empty())
+      return;
+    unsigned begin = forwardedRange.getBeginOperandIndex();
+    unsigned n = std::min<unsigned>(forwardedRange.size(), inputs.size());
+    for (unsigned i = 0; i != n; ++i) {
+      if (begin + i >= forwarded.size())
+        continue;
+      forwarded[begin + i] = true;
+      mergeForwardingEdge(forwardedRange[i], inputs[i]);
+    }
+    for (unsigned i = n, e = forwardedRange.size(); i != e; ++i)
+      demandAllLanes(forwardedRange[i]);
+  }
+
   void handleRegionEntryEdges(Operation *op, RegionBranchOpInterface regionOp,
                               llvm::SmallVector<bool> &forwarded) {
     llvm::SmallVector<RegionSuccessor, 2> successors;
     regionOp.getSuccessorRegions(RegionBranchPoint::parent(), successors);
-    for (RegionSuccessor &successor : successors) {
-      OperandRange forwardedRange =
-          regionOp.getEntrySuccessorOperands(RegionBranchPoint(successor));
-      ValueRange inputs = successor.getSuccessorInputs();
-      if (forwardedRange.empty())
-        continue;
-      // The interface contract guarantees an operand subrange of this op;
-      // asking the range for its begin index avoids any value-matching
-      // ambiguity when the same SSA value is used by several operands.
-      unsigned begin = forwardedRange.getBeginOperandIndex();
-      unsigned n = std::min<unsigned>(forwardedRange.size(), inputs.size());
-      for (unsigned i = 0; i != n; ++i) {
-        if (begin + i >= forwarded.size())
-          continue;
-        forwarded[begin + i] = true;
-        mergeForwardingEdge(forwardedRange[i], inputs[i]);
-      }
-      // Forwarded operands without a receiving input are malformed: demand
-      // them conservatively instead of leaving them unhandled.
-      for (unsigned i = n, e = forwardedRange.size(); i != e; ++i)
-        demandAllLanes(forwardedRange[i]);
-    }
+    for (RegionSuccessor &successor : successors)
+      mergeForwardedRange(
+          regionOp.getEntrySuccessorOperands(RegionBranchPoint(successor)),
+          successor.getSuccessorInputs(), forwarded);
   }
 
   void handleRegionTerminator(Operation *op,
@@ -354,31 +353,10 @@ struct LaneUsageAnalysis::Impl {
                                                      Attribute());
     llvm::SmallVector<RegionSuccessor, 2> successors;
     terminator.getSuccessorRegions(constantOperands, successors);
-    for (RegionSuccessor &successor : successors) {
-      MutableOperandRange mutableRange =
-          terminator.getMutableSuccessorOperands(RegionBranchPoint(successor));
-      OperandRange forwardedRange = mutableRange;
-      ValueRange inputs = successor.getSuccessorInputs();
-      unsigned n = std::min<unsigned>(forwardedRange.size(), inputs.size());
-      if (n == 0) {
-        // No receiving inputs: every yielded operand is malformed and
-        // falls back to conservative demand.
-        for (unsigned i = 0, e = forwardedRange.size(); i != e; ++i)
-          demandAllLanes(forwardedRange[i]);
-        continue;
-      }
-      unsigned begin = forwardedRange.getBeginOperandIndex();
-      for (unsigned i = 0; i != n; ++i) {
-        if (begin + i >= forwarded.size())
-          continue;
-        forwarded[begin + i] = true;
-        mergeForwardingEdge(forwardedRange[i], inputs[i]);
-      }
-      // Yielded operands without a receiving input are malformed: demand
-      // them conservatively instead of leaving them unhandled.
-      for (unsigned i = n, e = forwardedRange.size(); i != e; ++i)
-        demandAllLanes(forwardedRange[i]);
-    }
+    for (RegionSuccessor &successor : successors)
+      mergeForwardedRange(
+          terminator.getMutableSuccessorOperands(RegionBranchPoint(successor)),
+          successor.getSuccessorInputs(), forwarded);
   }
 
   // ---- producers ---------------------------------------------------------

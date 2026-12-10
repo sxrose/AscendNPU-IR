@@ -63,10 +63,6 @@ public:
   /// Immutable producer registry. The client decides which ops produce
   /// tracked roots; the analysis itself has no built-in producer.
   struct Options {
-    /// Registers a producer by op name. Registering the same op name twice is
-    /// a fatal configuration error.
-    Options &addProducer(mlir::OperationName name, LaneProducerFn fn);
-
     /// Registers a producer for the given op type.
     template <typename OpT> Options &addProducer(LaneProducerFn fn) {
       return addProducer(llvm::StringRef(OpT::getOperationName()),
@@ -82,8 +78,9 @@ public:
     /// Returns true when no producer is registered.
     bool hasProducers() const { return !producers.empty(); }
 
-    /// Registers a producer by op name string, the primitive used by the
-    /// overloads above.
+    /// Registers a producer by op name. Registering the same op name twice
+    /// is a fatal configuration error. This is the primitive behind the
+    /// typed overload above.
     Options &addProducer(llvm::StringRef name, LaneProducerFn fn);
 
   private:
