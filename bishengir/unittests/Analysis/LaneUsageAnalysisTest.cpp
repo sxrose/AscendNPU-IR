@@ -779,7 +779,8 @@ module {
 )mlir";
   AnalysisHolder holder = analyze(kIR, transferReadOptions());
   Value v = findTransferRead(holder.func);
-  Value cst = findOp<arith::ConstantOp>(holder.func, 1).getResult();
+  // Walk order: %c0, %c1, %pad, %cst; the vector constant is fourth.
+  Value cst = findOp<arith::ConstantOp>(holder.func, 3).getResult();
   Value d = findOp<arith::AddFOp>(holder.func).getResult();
   expectMask(*holder.analysis, v, "0100");
   expectMask(*holder.analysis, d, "0100");
