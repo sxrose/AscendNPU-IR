@@ -212,7 +212,12 @@ struct LaneUsageAnalysis::Impl {
   void drainWorklist() {
     while (!work.empty()) {
       WorkItem item = work.pop_back_val();
-      for (const DependencyRecord &dep : classes[item.classId].deps) {
+      // The item was enqueued with the representative known at push time;
+      // a later forwarding merge may since have re-parented that class and
+      // moved its dependency records, so resolve the current representative
+      // or the bits would be dropped against an emptied record list.
+      unsigned rep = find(item.classId);
+      for (const DependencyRecord &dep : classes[rep].deps) {
         llvm::BitVector mapped = mapBackward(dep, item.newBits);
         if (mapped.none())
           continue;

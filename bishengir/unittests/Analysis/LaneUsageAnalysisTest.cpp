@@ -700,6 +700,37 @@ module {
   expectMask(*holder.analysis, findTransferRead(holder.func), "1111");
 }
 
+// A worklist item enqueued by the first forwarding edge of a branch must
+// still find the dependency records after the second edge of the same
+// branch re-parents its class and moves those records elsewhere.
+TEST(LaneUsageControlFlow, PendingDemandSurvivesClassReparenting) {
+  constexpr llvm::StringLiteral kIR = R"mlir(
+module {
+  func.func @test(%mem: memref<4xf32>) -> f32 {
+    %c0 = arith.constant 0 : index
+    %pad = arith.constant 0.0 : f32
+    %u = arith.constant dense<0.0> : vector<4xf32>
+    %w = arith.constant dense<1.0> : vector<4xf32>
+    %v = vector.transfer_read %mem[%c0], %pad
+        : memref<4xf32>, vector<4xf32>
+    %s = vector.shuffle %v, %v [0, 1, 2, 3]
+        : vector<4xf32>, vector<4xf32>
+    cf.br ^bb1(%u, %s : vector<4xf32>, vector<4xf32>)
+  ^bb1(%p : vector<4xf32>, %q : vector<4xf32>):
+    %e1 = vector.extract %p[0] : f32 from vector<4xf32>
+    %e2 = vector.extract %w[0] : f32 from vector<4xf32>
+    cf.br ^bb1(%q, %w : vector<4xf32>, vector<4xf32>)
+  }
+}
+)mlir";
+  AnalysisHolder holder = analyze(kIR, transferReadOptions());
+  // Lane 0 of %v feeds %e1 through the shuffle; dropping the pending
+  // demand here would report the live read as completely unused.
+  Value v = findTransferRead(holder.func);
+  expectMask(*holder.analysis, v, "1000");
+  EXPECT_FALSE(holder.analysis->isCompletelyUnused(v));
+}
+
 TEST(LaneUsageControlFlow, ScfForIdentityForwarding) {
   constexpr llvm::StringLiteral kIR = R"mlir(
 module {
