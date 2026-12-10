@@ -18,21 +18,20 @@
 #ifndef BISHENGIR_INTERFACES_LANEUSAGEINTERFACES_H
 #define BISHENGIR_INTERFACES_LANEUSAGEINTERFACES_H
 
-#include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/OpDefinition.h"
 
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
 
-#include <optional>
 #include <vector>
 
 namespace bishengir {
 
-/// Library data structure passed to `LaneDependencyOpInterface::getLaneDependen
-/// cies`. Not an MLIR attribute. For each covered vector operand it stores
-/// one source-lane set per result lane, using row-major lane linearization.
+/// Library data structure passed to
+/// `LaneDependencyOpInterface::getLaneDependencies`. Not an MLIR attribute.
+/// For each covered vector operand it stores one source-lane set per result
+/// lane, using row-major lane linearization.
 ///
 /// Coverage is explicit: a covered empty lane set means "this operand
 /// contributes no lanes to that result lane", whereas an uncovered
