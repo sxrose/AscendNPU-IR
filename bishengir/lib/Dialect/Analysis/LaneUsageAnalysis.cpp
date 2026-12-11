@@ -542,27 +542,41 @@ struct LaneUsageAnalysis::Impl {
 
   // A class is tracked when it contains a root, or when a dependency
   // record of the class has a source in a tracked class (the result is
-  // derived from a tracked value). Reaching a fixed point covers chains.
+  // derived from a tracked value). Propagate trackedness from the roots
+  // along a source-to-owner adjacency: linear in classes + records, even
+  // for chains whose class indices run against the propagation order.
   void finalizeTracking() {
     auto tracked = std::make_unique<llvm::BitVector>(classes.size());
-    for (const auto &kv : roots)
-      tracked->set(find(classOf[kv.first]));
-    bool changed = true;
-    while (changed) {
-      changed = false;
-      for (unsigned c = 0, e = classes.size(); c != e; ++c) {
-        if (classes[c].deps.empty())
+    // ownersBySource[s]: classes holding a record whose source resolves
+    // to representative s.
+    llvm::DenseMap<unsigned, llvm::SmallVector<unsigned>> ownersBySource;
+    for (unsigned c = 0, e = classes.size(); c != e; ++c)
+      for (const DependencyRecord &dep : classes[c].deps) {
+        auto it = classOf.find(dep.source);
+        if (it == classOf.end())
           continue;
-        for (const DependencyRecord &dep : classes[c].deps) {
-          auto it = classOf.find(dep.source);
-          if (it == classOf.end())
-            continue;
-          if (tracked->test(find(it->second)) && !tracked->test(c)) {
-            tracked->set(c);
-            changed = true;
-          }
-        }
+        ownersBySource[find(it->second)].push_back(c);
       }
+    // Only representatives hold records (merges clear the losing side), so
+    // queueing class ids is consistent with `tracked`.
+    llvm::SmallVector<unsigned, 4> queue;
+    for (const auto &kv : roots) {
+      unsigned rep = find(classOf[kv.first]);
+      if (!tracked->test(rep)) {
+        tracked->set(rep);
+        queue.push_back(rep);
+      }
+    }
+    while (!queue.empty()) {
+      unsigned rep = queue.pop_back_val();
+      auto it = ownersBySource.find(rep);
+      if (it == ownersBySource.end())
+        continue;
+      for (unsigned owner : it->second)
+        if (!tracked->test(owner)) {
+          tracked->set(owner);
+          queue.push_back(owner);
+        }
     }
     trackedClasses = std::move(tracked);
   }
