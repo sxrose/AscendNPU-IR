@@ -263,6 +263,10 @@ struct ShuffleLaneDependencyModel
           rowMajorCoords(resultVec->getShape(), j);
       if (resultCoords.empty())
         resultCoords.push_back(j); // 0-D sources shuffle into a 1-D result.
+      // A 0-D result skips the mask-size check above; an empty mask on
+      // unverified IR would read out of bounds here.
+      if (resultCoords[0] >= (int64_t)mask.size())
+        return failure();
       int64_t m = mask[resultCoords[0]];
       if (m < 0 || m >= lead1 + lead2)
         return failure();

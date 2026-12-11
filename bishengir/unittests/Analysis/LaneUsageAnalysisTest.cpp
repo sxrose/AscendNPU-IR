@@ -1485,6 +1485,30 @@ TEST(LaneUsageModelTables, ShuffleEveryLane) {
   }
 }
 
+TEST(LaneUsageModelTables, ShuffleEmptyMaskZeroDResultIsConservative) {
+  // Built through C++ without verification: a 0-D shuffle result skips the
+  // mask-size check, and an empty mask would read out of bounds. The model
+  // must fail conservatively instead of crashing.
+  Built built = buildFunction(/*withModels=*/true);
+  OpBuilder b(&built.func.getBody());
+  Location loc = b.getUnknownLoc();
+  VectorType f32Vec = VectorType::get({}, b.getF32Type()); // 0-D, one lane.
+  Value v1 = b.create<arith::ConstantOp>(
+      loc, DenseElementsAttr::get(f32Vec, APFloat(0.0f)));
+  Value v2 = b.create<arith::ConstantOp>(
+      loc, DenseElementsAttr::get(f32Vec, APFloat(1.0f)));
+  OperationState state(loc, vector::ShuffleOp::getOperationName());
+  state.addOperands({v1, v2});
+  state.addTypes({f32Vec});
+  state.addAttribute("mask", ArrayAttr::get(b.getContext(), {}));
+  Operation *shuffle = b.create(state);
+  b.create<func::ReturnOp>(loc, shuffle->getResults());
+  LaneUsageAnalysis analysis(built.func, constantProducerOptions());
+  // The model fails on the empty mask and every operand lane is demanded.
+  expectMask(analysis, v1, "1");
+  expectMask(analysis, v2, "1");
+}
+
 TEST(LaneUsageModelTables, ExtractSubvectorEveryLane) {
   // Independent table: subvector lane j of row 1 in 2x2 hits source lane
   // 2 + j.
