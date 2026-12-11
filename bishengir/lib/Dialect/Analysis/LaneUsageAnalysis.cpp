@@ -24,6 +24,8 @@
 
 #include "bishengir/Analysis/LaneUsageAnalysis.h"
 
+#include "LaneUsageDetail.h"
+
 #include "bishengir/Interfaces/LaneUsageInterfaces.h"
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
@@ -40,6 +42,9 @@
 using namespace mlir;
 
 namespace bishengir {
+
+using bishengir::detail::getNumLanes;
+using bishengir::detail::getTrackableVecType;
 
 //===----------------------------------------------------------------------===//
 // Options
@@ -59,21 +64,6 @@ LaneUsageAnalysis::Options::addProducer(StringRef name, LaneProducerFn fn) {
 //===----------------------------------------------------------------------===//
 
 namespace {
-
-/// Returns the vector type of `t` if it is a statically shaped,
-/// non-scalable `VectorType`, and std::nullopt otherwise.
-std::optional<VectorType> getTrackableVecType(Type t) {
-  if (auto vec = dyn_cast<VectorType>(t);
-      vec && vec.hasStaticShape() && !vec.isScalable())
-    return vec;
-  return std::nullopt;
-}
-
-unsigned getNumLanes(VectorType t) {
-  int64_t num = t.getNumElements();
-  assert(num >= 0 && num <= ~0u && "lane count out of range");
-  return static_cast<unsigned>(num);
-}
 
 llvm::BitVector allLanes(VectorType t) {
   llvm::BitVector mask(getNumLanes(t));

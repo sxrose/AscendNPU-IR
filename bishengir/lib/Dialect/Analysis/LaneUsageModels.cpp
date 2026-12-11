@@ -17,6 +17,8 @@
 
 #include "bishengir/Analysis/LaneUsageModels.h"
 
+#include "LaneUsageDetail.h"
+
 #include "bishengir/Interfaces/LaneUsageInterfaces.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -33,20 +35,14 @@
 using namespace mlir;
 using namespace bishengir;
 
+using bishengir::detail::getNumLanes;
+using bishengir::detail::getTrackableVecType;
+
 //===----------------------------------------------------------------------===//
 // Row-major lane helpers
 //===----------------------------------------------------------------------===//
 
 namespace {
-
-std::optional<VectorType> getTrackableVecType(Type t) {
-  if (auto vec = dyn_cast<VectorType>(t);
-      vec && vec.hasStaticShape() && !vec.isScalable())
-    return vec;
-  return std::nullopt;
-}
-
-unsigned getNumLanes(VectorType t) { return t.getNumElements(); }
 
 /// Row-major linear offset of `coords` within `shape`.
 int64_t rowMajorOffset(ArrayRef<int64_t> shape, ArrayRef<int64_t> coords) {
