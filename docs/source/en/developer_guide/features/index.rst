@@ -17,5 +17,6 @@ Features
    plan_memory
    multi_buffer
    analyze_vector_layout
+   lane_usage_analysis
    stride_align
    layout_optimizations
