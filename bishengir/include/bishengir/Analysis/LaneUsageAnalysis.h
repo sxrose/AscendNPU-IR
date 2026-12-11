@@ -88,7 +88,8 @@ public:
   };
 
   /// Runs one ordered walk over the regions of `funcOp` and computes the
-  /// lane-usage side tables. `options` is copied and must outlive nothing.
+  /// lane-usage side tables. `options` is copied; the caller's copy may be
+  /// destroyed immediately.
   LaneUsageAnalysis(mlir::Operation *funcOp, const Options &options);
   LaneUsageAnalysis(LaneUsageAnalysis &&);
   ~LaneUsageAnalysis();

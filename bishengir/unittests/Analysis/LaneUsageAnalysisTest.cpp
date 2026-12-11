@@ -1681,6 +1681,26 @@ struct PerResultOperandDependencyModel
   }
 };
 
+// result lanes are covered, but the source lane for result lane 0 is outside
+// the four-lane operand: a model bug the analysis must not silently accept.
+struct OutOfRangeLaneDependencyModel
+    : public bishengir::LaneDependencyOpInterface::FallbackModel<
+          OutOfRangeLaneDependencyModel> {
+  LogicalResult getLaneDependencies(Operation *, OpResult result,
+                                    LaneDependencyMap &deps) const {
+    auto vec = trackable(result.getType());
+    if (!vec || vec->getNumElements() != 4)
+      return failure();
+    for (unsigned j = 0; j != 4; ++j) {
+      deps.setDependency(0, j, j);
+      deps.setNoDependency(1, j);
+    }
+    // Overwrite the valid entry for result lane 0 with an out-of-range lane.
+    deps.setDependency(0, 0, 4);
+    return success();
+  }
+};
+
 // identity from operand 0 only; other vector operands stay uncovered.
 struct FirstOperandDependencyModel
     : public bishengir::LaneDependencyOpInterface::FallbackModel<
@@ -1946,6 +1966,21 @@ TEST(LaneUsageInterfaceContracts, ExternalDependencyModelPropagates) {
   Value d = findOp<func::CallOp>(holder.func).getResult(0);
   // Result lane 0 depends on source lane 3.
   expectMask(*holder.analysis, v, "0001");
+  expectMask(*holder.analysis, d, "1000");
+}
+
+TEST(LaneUsageInterfaceContracts, OutOfRangeModelLaneIsConservative) {
+  // The model clears every other pair, but its bogus source lane for result
+  // lane 0 makes that pair uncovered: the operand conservatively demands
+  // all lanes instead of silently dropping the invalid lane.
+  AnalysisHolder holder = analyze(
+      kCallExtractIR, constantProducerOptions(), /*withModels=*/true,
+      [](MLIRContext &ctx) {
+        func::CallOp::attachInterface<OutOfRangeLaneDependencyModel>(ctx);
+      });
+  Value v = findOp<arith::ConstantOp>(holder.func).getResult();
+  Value d = findOp<func::CallOp>(holder.func).getResult(0);
+  expectMask(*holder.analysis, v, "1111");
   expectMask(*holder.analysis, d, "1000");
 }
 

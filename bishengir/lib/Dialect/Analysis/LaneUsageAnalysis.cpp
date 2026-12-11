@@ -28,7 +28,6 @@
 
 #include "bishengir/Interfaces/LaneUsageInterfaces.h"
 
-#include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/IR/BuiltinTypes.h"
 #include "mlir/IR/Operation.h"
 #include "mlir/Interfaces/ControlFlowInterfaces.h"
@@ -283,27 +282,11 @@ struct LaneUsageAnalysis::Impl {
       Block *successor = op->getSuccessor(i);
       if (!successor)
         continue;
-      unsigned produced = succOperands.getProducedOperandCount();
-      OperandRange forwardedRange = succOperands.getForwardedOperands();
-      if (forwardedRange.empty())
-        continue;
-      unsigned begin = forwardedRange.getBeginOperandIndex();
-      for (unsigned j = 0, n = forwardedRange.size(); j != n; ++j) {
-        unsigned successorInput = produced + j;
-        if (successorInput >= successor->getNumArguments()) {
-          // Malformed edge: no receiving argument, so the source operand
-          // falls back to conservative demand right here. Interface-bearing
-          // ops would otherwise skip the generic fallback path.
-          demandAllLanes(forwardedRange[j]);
-          continue;
-        }
-        unsigned operandIdx = begin + j;
-        if (operandIdx >= forwarded.size())
-          continue;
-        forwarded[operandIdx] = true;
-        mergeForwardingEdge(forwardedRange[j],
-                            successor->getArgument(successorInput));
-      }
+      unsigned produced = std::min(succOperands.getProducedOperandCount(),
+                                   successor->getNumArguments());
+      mergeForwardedRange(succOperands.getForwardedOperands(),
+                          successor->getArguments().drop_front(produced),
+                          forwarded);
     }
   }
 
@@ -421,14 +404,27 @@ struct LaneUsageAnalysis::Impl {
         record.source = operand;
         record.covered.assign(numResultLanes, false);
         record.lanes.resize(numResultLanes);
+        unsigned numOperandLanes =
+            getNumLanes(*getTrackableVecType(operand.getType()));
         bool fullyCovered = true;
         for (unsigned j = 0; j != numResultLanes; ++j) {
           if (!map.isCovered(operandIdx, j)) {
             fullyCovered = false;
             continue;
           }
-          record.covered[j] = true;
           llvm::ArrayRef<unsigned> sourceLanes = map.getLanes(operandIdx, j);
+          // A model lane outside the operand's own lane count is a model
+          // bug, not a covered-empty contribution: leave the pair
+          // uncovered so the conservative fallback below applies.
+          bool valid =
+              llvm::all_of(sourceLanes, [numOperandLanes](unsigned lane) {
+                return lane < numOperandLanes;
+              });
+          if (!valid) {
+            fullyCovered = false;
+            continue;
+          }
+          record.covered[j] = true;
           record.lanes[j].append(sourceLanes.begin(), sourceLanes.end());
         }
         info.deps.push_back(std::move(record));
@@ -520,9 +516,8 @@ struct LaneUsageAnalysis::Impl {
     drainWorklist();
 
     // Def-before-use: the op is processed before its nested regions.
-    if (!isa<func::FuncOp>(op))
-      for (Region &region : op->getRegions())
-        walkRegion(region);
+    for (Region &region : op->getRegions())
+      walkRegion(region);
   }
 
   void walkRegion(Region &region) {

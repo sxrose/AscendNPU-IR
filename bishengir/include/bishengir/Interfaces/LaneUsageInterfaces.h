@@ -46,8 +46,9 @@ public:
 
   /// Declares that result lane `resultLane` may depend on `operandLanes` of
   /// the operand at index `operandIndex`. An empty set is a legal, covered
-  /// value. Out-of-range lanes are ignored so a broken model never demands
-  /// non-existent lanes.
+  /// value. Lanes beyond `maxOperandLanes` are ignored so a broken model
+  /// never demands non-existent lanes, but the analysis treats lanes
+  /// outside the operand's own lane count as an uncovered pair.
   void setDependency(unsigned operandIndex, unsigned resultLane,
                      llvm::ArrayRef<unsigned> operandLanes) {
     assert(resultLane < numResultLanes && "result lane out of range");
