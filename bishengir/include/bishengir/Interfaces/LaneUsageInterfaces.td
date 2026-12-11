@@ -34,12 +34,13 @@ def LaneUsageOpInterface : OpInterface<"LaneUsageOpInterface"> {
     a LaneDependencyOpInterface model do not have to be repeated here.
 
     Implementations must never under-report: every lane whose meaningful
-    value the op may observe must be set in `used`. For an op whose results
-    derive from operands, that includes every operand lane that may flow
-    into any result — a usage model is trusted as a complete description of
-    the op's observation and no separate provenance is attempted. Result-less
-    ops (stores, reductions) are the natural fit; for pure derivations
-    prefer LaneDependencyOpInterface, whose coverage the caller checks.
+    value the op may observe — including lanes flowing into results the
+    analysis cannot inspect (scalars, scalable vectors) — must be set in
+    `used`. A usage model suppresses the caller's conservative fallback
+    only while the op has no trackable fixed-width vector result: with
+    one, result-to-operand provenance must come from
+    LaneDependencyOpInterface models instead, or all operand lanes are
+    demanded.
 
     Returning `failure()` is always legal and makes the caller assume all
     lanes.

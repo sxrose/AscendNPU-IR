@@ -502,19 +502,22 @@ struct LaneUsageAnalysis::Impl {
     if (hasUsageIface)
       handleDirectObservations(op);
 
-    // Everything left is an unknown use. A usage model is trusted as a
-    // complete description of how the op observes its operands (including
-    // any lanes flowing through to results; see the interface contract),
-    // so it suppresses the generic path by itself. A dependency model
-    // alone describes only provenance of trackable vector results, so it
-    // suppresses the path only when it was attempted for every result:
-    // with a scalar or scalable sibling result nobody describes how the
-    // operands may flow into it, and the op stays conservative.
+    // Everything left is an unknown use. A usage model fully describes the
+    // op's observation only while no result is a trackable vector: a
+    // trackable result is a value the analysis itself sees demand on, and
+    // a usage model says nothing about how such demand flows back to the
+    // operands. A dependency model describes exactly that provenance, so
+    // it suppresses the path when it was attempted for every result (a
+    // failed attempt is conservative by itself).
     bool skipFallback =
-        hasUsageIface || (hasDependencyIface && op->getNumResults() != 0 &&
-                          llvm::all_of(op->getResultTypes(), [](Type t) {
-                            return getTrackableVecType(t).has_value();
-                          }));
+        (hasUsageIface &&
+         llvm::none_of(
+             op->getResultTypes(),
+             [](Type t) { return getTrackableVecType(t).has_value(); })) ||
+        (hasDependencyIface && op->getNumResults() != 0 &&
+         llvm::all_of(op->getResultTypes(), [](Type t) {
+           return getTrackableVecType(t).has_value();
+         }));
     if (!skipFallback) {
       for (unsigned i = 0, e = op->getNumOperands(); i != e; ++i) {
         if (forwarded[i])

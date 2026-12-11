@@ -1891,20 +1891,17 @@ module {
 )mlir";
 
 TEST(LaneUsageInterfaceContracts, UsageInterfaceSuccess) {
-  // The analysis trusts a usage model as a complete description of how
-  // the op observes its operands: this deliberately under-reporting model
-  // claims addf observes only lane 2, and no separate provenance is
-  // attempted, so lane 0 (which actually flows through %d to the extract)
-  // is answered unused. A usage model on an op whose results derive from
-  // operands must report every operand lane feeding any result — never
-  // under-report — or the answers are as wrong as this one.
+  // A usage model alone does not describe how a trackable vector result
+  // derives from the operands: addf produces vector<4xf32>, whose demand
+  // the analysis can see, so the model cannot suppress the fallback and
+  // every operand lane stays demanded, on top of the model's lane 2.
   AnalysisHolder noUse =
       analyze(kAddfIR, constantProducerOptions(), /*withModels=*/false,
               [](MLIRContext &ctx) {
                 arith::AddFOp::attachInterface<Lane2UsageModel>(ctx);
               });
   Value v = findOp<arith::ConstantOp>(noUse.func).getResult();
-  expectMask(*noUse.analysis, v, "0010");
+  expectMask(*noUse.analysis, v, "1111");
 }
 
 TEST(LaneUsageInterfaceContracts, UsageInterfaceOnResultlessOpIsPrecise) {
