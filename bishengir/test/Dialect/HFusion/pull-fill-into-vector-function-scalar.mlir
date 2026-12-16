@@ -814,6 +814,63 @@ func.func @offsetindex_caller(%seed: f32) -> f32 {
 
 // -----
 
+// A tensor.insert at a nonzero constant index is not a singleton producer:
+// the only element is not the inserted scalar, so the argument stays a
+// tensor. Mirrors offsetindex_vf for the producer side.
+// CHECK-LABEL: func.func @insertoffset_vf(
+// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
+// CHECK: vector.transfer_read %[[S]][%{{.*}}]
+// CHECK-NOT: vector.broadcast
+func.func @insertoffset_vf(%s: tensor<1xf32>) -> f32 attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %mask = vector.constant_mask [1] : vector<8xi1>
+  %v = vector.transfer_read %s[%c0], %pad, %mask {in_bounds = [true]}
+      : tensor<1xf32>, vector<8xf32>
+  %e = vector.extract %v[0] : f32 from vector<8xf32>
+  return %e : f32
+}
+
+// CHECK-LABEL: func.func @insertoffset_caller(
+// CHECK: tensor.insert
+// CHECK: call @insertoffset_vf
+func.func @insertoffset_caller(%seed: f32, %empty: tensor<1xf32>) -> f32 {
+  %c1 = arith.constant 1 : index
+  %t = tensor.insert %seed into %empty[%c1] : tensor<1xf32>
+  %r = func.call @insertoffset_vf(%t) {hivm.vector_function}
+      : (tensor<1xf32>) -> f32
+  return %r : f32
+}
+
+// -----
+
+// A dynamic tensor.insert index likewise stays packaged.
+// CHECK-LABEL: func.func @insertdyn_vf(
+// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
+// CHECK: vector.transfer_read %[[S]][%{{.*}}]
+// CHECK-NOT: vector.broadcast
+func.func @insertdyn_vf(%s: tensor<1xf32>) -> f32 attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %mask = vector.constant_mask [1] : vector<8xi1>
+  %v = vector.transfer_read %s[%c0], %pad, %mask {in_bounds = [true]}
+      : tensor<1xf32>, vector<8xf32>
+  %e = vector.extract %v[0] : f32 from vector<8xf32>
+  return %e : f32
+}
+
+// CHECK-LABEL: func.func @insertdyn_caller(
+// CHECK: tensor.insert
+// CHECK: call @insertdyn_vf
+func.func @insertdyn_caller(%seed: f32, %i: index, %empty: tensor<1xf32>) -> f32 {
+  %t = tensor.insert %seed into %empty[%i] : tensor<1xf32>
+  %r = func.call @insertdyn_vf(%t) {hivm.vector_function}
+      : (tensor<1xf32>) -> f32
+  return %r : f32
+}
+
+// -----
+
 // Masks other than the one-lane prefix: [2] enables a second lane and [0]
 // disables lane zero itself, so neither read folds.
 // CHECK-LABEL: func.func @mask2_vf(
