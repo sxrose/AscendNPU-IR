@@ -1108,10 +1108,12 @@ func.func @argattr_caller(%seed: f32, %dst: tensor<8xf32>) -> tensor<8xf32> {
 
 // -----
 
+// Empty arg_attrs dicts carry no metadata: the fold still happens and the
+// call keeps its attributes.
 // CHECK-LABEL: func.func @callattr_vf(
-// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
-// CHECK: vector.transfer_read %[[S]]
-// CHECK-NOT: vector.broadcast
+// CHECK-SAME: %[[S:.*]]: f32
+// CHECK: %[[V:.*]] = vector.broadcast %[[S]] : f32 to vector<8xf32>
+// CHECK-NOT: vector.transfer_read
 func.func @callattr_vf(%s: tensor<1xf32>, %dst: tensor<8xf32>) -> tensor<8xf32>
     attributes {hivm.vector_function} {
   %c0 = arith.constant 0 : index
@@ -1125,11 +1127,75 @@ func.func @callattr_vf(%s: tensor<1xf32>, %dst: tensor<8xf32>) -> tensor<8xf32>
 }
 
 // CHECK-LABEL: func.func @callattr_caller(
-// CHECK: tensor.from_elements
-// CHECK: call @callattr_vf
+// CHECK-SAME: %[[SEED:.*]]: f32
+// CHECK-NOT: tensor.from_elements
+// CHECK: call @callattr_vf(%[[SEED]], %{{.*}}) {arg_attrs = [{}, {}], hivm.vector_function}
+// CHECK: (f32, tensor<8xf32>) -> tensor<8xf32>
 func.func @callattr_caller(%seed: f32, %dst: tensor<8xf32>) -> tensor<8xf32> {
   %t = tensor.from_elements %seed : tensor<1xf32>
   %r = func.call @callattr_vf(%t, %dst) {arg_attrs = [{}, {}], hivm.vector_function}
+      : (tensor<1xf32>, tensor<8xf32>) -> tensor<8xf32>
+  return %r : tensor<8xf32>
+}
+
+// -----
+
+// Metadata on this position's dict blocks the substitution.
+// CHECK-LABEL: func.func @callmeta_vf(
+// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
+// CHECK: vector.transfer_read %[[S]]
+// CHECK-NOT: vector.broadcast
+func.func @callmeta_vf(%s: tensor<1xf32>, %dst: tensor<8xf32>) -> tensor<8xf32>
+    attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %mask = vector.constant_mask [1] : vector<8xi1>
+  %v = vector.transfer_read %s[%c0], %pad, %mask {in_bounds = [true]}
+      : tensor<1xf32>, vector<8xf32>
+  %w = vector.transfer_write %v, %dst[%c0], %mask {in_bounds = [true]}
+      : vector<8xf32>, tensor<8xf32>
+  return %w : tensor<8xf32>
+}
+
+// CHECK-LABEL: func.func @callmeta_caller(
+// CHECK: tensor.from_elements
+// CHECK: call @callmeta_vf
+func.func @callmeta_caller(%seed: f32, %dst: tensor<8xf32>) -> tensor<8xf32> {
+  %t = tensor.from_elements %seed : tensor<1xf32>
+  %r = func.call @callmeta_vf(%t, %dst)
+      {arg_attrs = [{test.arg}, {}], hivm.vector_function}
+      : (tensor<1xf32>, tensor<8xf32>) -> tensor<8xf32>
+  return %r : tensor<8xf32>
+}
+
+// -----
+
+// Attrs on an unrelated position do not block this one.
+// CHECK-LABEL: func.func @callunrel_vf(
+// CHECK-SAME: %[[S:.*]]: f32
+// CHECK: %[[V:.*]] = vector.broadcast %[[S]] : f32 to vector<8xf32>
+// CHECK-NOT: vector.transfer_read
+func.func @callunrel_vf(%s: tensor<1xf32>, %dst: tensor<8xf32>) -> tensor<8xf32>
+    attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %mask = vector.constant_mask [1] : vector<8xi1>
+  %v = vector.transfer_read %s[%c0], %pad, %mask {in_bounds = [true]}
+      : tensor<1xf32>, vector<8xf32>
+  %w = vector.transfer_write %v, %dst[%c0], %mask {in_bounds = [true]}
+      : vector<8xf32>, tensor<8xf32>
+  return %w : tensor<8xf32>
+}
+
+// CHECK-LABEL: func.func @callunrel_caller(
+// CHECK-SAME: %[[SEED:.*]]: f32
+// CHECK-NOT: tensor.from_elements
+// CHECK: call @callunrel_vf(%[[SEED]], %{{.*}}) {arg_attrs = [{}, {test.other}], hivm.vector_function}
+// CHECK: (f32, tensor<8xf32>) -> tensor<8xf32>
+func.func @callunrel_caller(%seed: f32, %dst: tensor<8xf32>) -> tensor<8xf32> {
+  %t = tensor.from_elements %seed : tensor<1xf32>
+  %r = func.call @callunrel_vf(%t, %dst)
+      {arg_attrs = [{}, {test.other}], hivm.vector_function}
       : (tensor<1xf32>, tensor<8xf32>) -> tensor<8xf32>
   return %r : tensor<8xf32>
 }

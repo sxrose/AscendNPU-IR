@@ -350,13 +350,19 @@ private:
                              RankedTensorType tensorType,
                              PatternRewriter &rewriter,
                              LaneProof &proof) const {
-    // Tensor-specific metadata on the formal or call would be reinterpreted
-    // by the scalar substitution.
+    // Tensor-specific metadata on the formal or call position would be
+    // reinterpreted by the scalar substitution. Empty dicts carry no
+    // metadata, and attrs on unrelated positions do not block this one.
     if (auto argAttrs = callee.getArgAttrDict(argIdx);
         argAttrs && !argAttrs.empty())
       return false;
-    if (call.getArgAttrs().has_value())
-      return false;
+    if (auto callAttrs = call.getArgAttrs()) {
+      if (argIdx < callAttrs->size()) {
+        auto dict = dyn_cast<DictionaryAttr>((*callAttrs)[argIdx]);
+        if (dict && !dict.empty())
+          return false;
+      }
+    }
 
     Value scalar = matchSingletonProducer(operand, tensorType.getElementType());
     if (!scalar || scalar.getType() != tensorType.getElementType())
