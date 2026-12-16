@@ -104,7 +104,8 @@ func.func @dynamic_seed_caller(%dst: tensor<f32>, %seed: f32) -> tensor<f32> {
 
 // -----
 
-// Non-zero-rank tensors are rejected.
+// The singleton formal is returned, not read: a tensor passthrough keeps
+// packaging the caller's value.
 func.func @rank_one_vf(%dst: tensor<1xf32>) -> tensor<1xf32> attributes {hivm.vector_function} {
   return %dst : tensor<1xf32>
 }

@@ -822,10 +822,12 @@ def MergeVecScope : Pass<"hfusion-merge-vf", "ModuleOp"> {
 
 def PullFillIntoVectorFunction
     : Pass<"hfusion-pull-fill-into-vector-function", "ModuleOp"> {
-  let summary = "Pull constant scalar fills into VF callees";
+  let summary = "Pull scalar inputs into VF callees";
   let description = [{
-    Move constant 0-rank tensor fills to the SIMD VF entry when the VF has
-    exactly one direct caller.
+    Move constant 0-rank tensor fills to the SIMD VF entry and pass
+    scalar-backed tensor<1xT> arguments directly as scalars, folding every
+    eligible internal read into a scalar broadcast, when the VF has exactly
+    one direct caller.
   }];
   let constructor = "mlir::hfusion::createPullFillIntoVectorFunctionPass()";
   let dependentDialects = ["tensor::TensorDialect", "func::FuncDialect",

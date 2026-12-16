@@ -93,6 +93,7 @@ add_bishengir_dialect_library(BiShengIRHFusionTransforms
   Support
 
   LINK_LIBS PUBLIC
+  BiShengIRLaneUsageModels
   BiShengIRDialectUtils
   BiShengIRSchedule
   BiShengIRSCFTransformOps
