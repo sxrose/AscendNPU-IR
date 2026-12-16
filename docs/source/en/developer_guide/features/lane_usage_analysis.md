@@ -86,6 +86,7 @@ All interfaces use external models (`FallbackModel`), so ops need not change the
 | `vector.shape_cast` | Identity: `shape_cast` preserves row-major linear order, so the map is identity when lane counts match. |
 | `vector.broadcast` | The source shape is a trailing-aligned suffix of the result shape; source dims of extent 1 broadcast and always contribute coord 0. |
 | `vector.transfer_read` (via `makeTransferReadProducer`) | Lanes disabled by a constant mask are inactive. Constant masks are recognized as `arith.constant` dense i1 values and `vector.constant_mask` hyper-rectangles; the result lanes are mapped back through the op's `permutation_map`, matching the mask shape inferred by `vector::inferTransferOpMaskType`. Dynamic masks carry no per-lane information. |
+| `vector.transfer_write` | Terminal demand for the data operand of a rank-one identity write to a rank-one ranked tensor of the same element type, masked by a matching rank-one `vector.constant_mask [K]`: lanes `[0, K)` may be observed. `[0, K)` is an upper bound — enabled lanes past the destination extent write nothing. Every other case (other operands including the mask, other ranks or maps, dynamic masks, memref destinations) conservatively demands all lanes. |
 
 The models describe value dependencies only. They do not assert that an operation is safe to erase — an op with side effects may still need to run even when all its result lanes are unused.
 
