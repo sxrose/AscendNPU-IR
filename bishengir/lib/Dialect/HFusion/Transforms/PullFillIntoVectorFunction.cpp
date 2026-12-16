@@ -139,8 +139,8 @@ static bool containsVectorIntDivRem(func::FuncOp func) {
              arith::CeilDivUIOp, arith::FloorDivSIOp, arith::RemSIOp,
              arith::RemUIOp>(op))
       return WalkResult::advance();
-    // shortcut: no path tracing; any vector-typed integer div/rem vetoes
-    // the padded fold, because broadcast padding may become a zero divisor.
+    // shortcut: any vector-typed integer div/rem vetoes the padded fold,
+    // upgrade when a div/rem is otherwise provably divisor-safe.
     if (op->getNumResults() == 1 && isa<VectorType>(op->getResult(0).getType()))
       found = true;
     return found ? WalkResult::interrupt() : WalkResult::advance();
@@ -293,8 +293,6 @@ struct PullScalarInputsIntoVectorFunction
   }
 
 private:
-  // --- rank zero: constant fill seed -------------------------------------
-
   bool rewriteConstantFillSeed(func::CallOp call, func::FuncOp callee,
                                unsigned argIdx, BlockArgument arg,
                                Value operand, RankedTensorType tensorType,
@@ -303,8 +301,6 @@ private:
     if (!fill)
       return false;
 
-    /// linalg.fill may cast its scalar input to the destination element
-    /// type. Only rematerialize seeds that do not require a conversion.
     Attribute seed;
     if (!matchFillSeed(fill, tensorType.getElementType(), seed))
       return false;
@@ -342,8 +338,6 @@ private:
     return rewriter.create<vector::TransferWriteOp>(loc, constant, destination,
                                                     ValueRange{});
   }
-
-  // --- rank one: scalar-backed singleton input ----------------------------
 
   bool rewriteSingletonInput(func::CallOp call, func::FuncOp callee,
                              unsigned argIdx, BlockArgument arg, Value operand,
@@ -423,8 +417,6 @@ private:
       rewriter.eraseOp(producer);
     return true;
   }
-
-  // --- shared guards -------------------------------------------------------
 
   static bool hasReshapeOrigin(Value value) {
     if (value.getDefiningOp<tensor::ExpandShapeOp>() ||
