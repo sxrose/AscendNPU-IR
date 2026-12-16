@@ -64,6 +64,10 @@ static bool isConstantMaskPrefix(vector::ConstantMaskOp constantMask,
   return dimSizes.size() == 1 &&
          cast<IntegerAttr>(dimSizes[0]).getInt() == numEnabled;
 }
+static bool isSingleLaneMask(Value mask) {
+  auto constantMask = mask.getDefiningOp<vector::ConstantMaskOp>();
+  return constantMask && isConstantMaskPrefix(constantMask, 1);
+}
 
 // A padded singleton read may only be folded when the padding value is
 // provably unobservable downstream; all other reads below fold directly.
@@ -92,10 +96,7 @@ static ReadKind classifySingletonRead(vector::TransferReadOp read,
   Value mask = read.getMask();
   if (vec.getShape().size() == 1 && map.isMinorIdentity()) {
     if (vec.getShape().front() == 1) {
-      if (!mask)
-        return ReadKind::Fold;
-      auto constantMask = mask.getDefiningOp<vector::ConstantMaskOp>();
-      if (constantMask && isConstantMaskPrefix(constantMask, 1))
+      if (!mask || isSingleLaneMask(mask))
         return ReadKind::Fold;
       return ReadKind::Reject;
     }
@@ -107,8 +108,7 @@ static ReadKind classifySingletonRead(vector::TransferReadOp read,
         return ReadKind::Reject;
       return ReadKind::Padded;
     }
-    auto constantMask = mask.getDefiningOp<vector::ConstantMaskOp>();
-    if (constantMask && isConstantMaskPrefix(constantMask, 1))
+    if (isSingleLaneMask(mask))
       return ReadKind::Padded;
     return ReadKind::Reject;
   }
