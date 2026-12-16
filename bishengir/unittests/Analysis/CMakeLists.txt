@@ -19,6 +19,7 @@ target_link_libraries(BiShengIRLaneUsageAnalysisTests PRIVATE
   MLIRParser
   MLIRPass
   MLIRSCFDialect
+  MLIRTensorDialect
   MLIRVectorDialect
 )
 
