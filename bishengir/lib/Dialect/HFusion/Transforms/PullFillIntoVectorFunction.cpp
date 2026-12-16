@@ -69,9 +69,6 @@ static bool isSingleLaneMask(Value mask) {
   return constantMask && isConstantMaskPrefix(constantMask, 1);
 }
 
-// A padded singleton read may only be folded when the padding value is
-// provably unobservable downstream; all other reads below fold directly.
-// Everything else is rejected: the caller keeps packaging a tensor.
 static ReadKind classifySingletonRead(vector::TransferReadOp read,
                                       Type scalarType) {
   auto vec = dyn_cast<VectorType>(read.getVector().getType());
@@ -101,9 +98,8 @@ static ReadKind classifySingletonRead(vector::TransferReadOp read,
       return ReadKind::Reject;
     }
     if (!mask) {
-      // An unmasked overwide identity: lanes past the singleton read
-      // out-of-bounds padding. An op claiming full in-bounds on a
-      // one-element source is not a form to preserve.
+      // An overwide identity claiming in-bounds on a one-element source
+      // is malformed; reject instead of preserving it.
       if (read.isDimInBounds(0))
         return ReadKind::Reject;
       return ReadKind::Padded;
@@ -113,8 +109,7 @@ static ReadKind classifySingletonRead(vector::TransferReadOp read,
     return ReadKind::Reject;
   }
 
-  // All-zero broadcast map: every lane reads element zero, so a broadcast
-  // of the scalar is exact. At most one non-unit dimension, matching the
+  // All-zero broadcast map; at most one non-unit dimension, matching the
   // VectorToHIVMAVE broadcast lowering.
   if (mask)
     return ReadKind::Reject;
@@ -148,8 +143,7 @@ static bool containsVectorIntDivRem(func::FuncOp func) {
   return found;
 }
 
-// Per-match lane proof state for one unchanged call match. The analysis is
-// built lazily and never kept across mutations.
+// Never kept across mutations; rebuild on the next greedy match.
 class LaneProof {
 public:
   explicit LaneProof(func::FuncOp callee) : callee(callee) {}
@@ -190,8 +184,7 @@ private:
 // Singleton producer
 //===----------------------------------------------------------------------===//
 
-// Extracts the single scalar packaged into a tensor<1xT> by a direct
-// producer, or nullptr. No casts are introduced or accepted.
+// No casts are introduced or accepted.
 static Value matchSingletonProducer(Value operand, Type scalarType) {
   Operation *def = operand.getDefiningOp();
   if (!def)
@@ -219,20 +212,6 @@ static Value matchSingletonProducer(Value operand, Type scalarType) {
 // The greedy call pattern
 //===----------------------------------------------------------------------===//
 
-/// Pull scalar-backed inputs of exactly-one-caller SIMD VFs:
-///
-///   %filled = linalg.fill ins(%seed) outs(%dst)
-///   %result = call @vf(%filled)
-///
-/// keeps passing %dst for the 0-rank destination case, with a constant
-/// vector and tensor transfer_write at VF entry, while
-///
-///   %packaged = tensor.insert %s into %dst[%c0]   (or from_elements /
-///               linalg.fill / tensor.splat)
-///   %result = call @vf(%packaged)
-///
-/// becomes call @vf(%s) with the singleton reconstructed at VF entry and
-/// each eligible internal read folded into a broadcast of %s.
 struct PullScalarInputsIntoVectorFunction
     : public OpRewritePattern<func::CallOp> {
   PullScalarInputsIntoVectorFunction(MLIRContext *ctx, ModuleOp module)
@@ -248,17 +227,16 @@ struct PullScalarInputsIntoVectorFunction
         callee->isAncestor(call))
       return failure();
 
-    /// TODO: skip VFs containing any masked
-    /// transfer reads through tensor reshapes. Current MLIR canonicalizer can
-    /// incorrectly replace such a read with a shape-cast result and lose the
-    /// transfer-read padding/masked semantics.
+    // Masked reads through tensor reshapes are skipped: the canonicalizer
+    // can replace such a read with a shape-cast result and lose the
+    // masked padding semantics.
     if (hasMaskedReshapedTransferRead(callee))
       return failure();
 
     auto uses = callee.getSymbolUses(module);
-    // Outlined VFs are compiler-internal, even when their symbol visibility
-    // is public. Specializing a shared/address-taken VF would change other
-    // invocations. Count all symbol uses, not just marked VF calls.
+    // Outlined VFs are compiler-internal even when their symbol visibility
+    // is public; specializing a shared or address-taken VF would change
+    // other invocations.
     if (!uses.has_value() || !llvm::hasSingleElement(*uses) ||
         uses->begin()->getUser() != call.getOperation())
       return failure();
@@ -342,9 +320,8 @@ private:
                              RankedTensorType tensorType,
                              PatternRewriter &rewriter,
                              LaneProof &proof) const {
-    // Tensor-specific metadata on the formal or call position would be
-    // reinterpreted by the scalar substitution. Empty dicts carry no
-    // metadata, and attrs on unrelated positions do not block this one.
+    // Tensor-specific metadata on this position would be reinterpreted by
+    // the scalar substitution.
     if (auto argAttrs = callee.getArgAttrDict(argIdx);
         argAttrs && !argAttrs.empty())
       return false;
@@ -360,8 +337,6 @@ private:
     if (!scalar || scalar.getType() != tensorType.getElementType())
       return false;
 
-    // Every use of the formal must be a foldable read; one failing use
-    // leaves the whole position alone.
     llvm::SmallVector<vector::TransferReadOp> reads;
     for (OpOperand &use : arg.getUses()) {
       auto read = dyn_cast<vector::TransferReadOp>(use.getOwner());
@@ -377,7 +352,6 @@ private:
 
     Type scalarType = tensorType.getElementType();
 
-    // Stage A: the input becomes scalar in the signature and the call.
     rewriter.modifyOpInPlace(callee, [&]() {
       arg.setType(scalarType);
       llvm::SmallVector<Type> inputs(callee.getFunctionType().getInputs());
@@ -388,7 +362,7 @@ private:
     });
     rewriter.modifyOpInPlace(call, [&]() { call.setOperand(argIdx, scalar); });
 
-    // The old tensor uses keep a valid producer while each read folds.
+    // The reads still reference the tensor formal until each folds.
     tensor::FromElementsOp local;
     {
       OpBuilder::InsertionGuard guard(rewriter);
@@ -398,7 +372,6 @@ private:
       rewriter.replaceAllUsesExcept(arg, local, local);
     }
 
-    // Stage B: each approved read becomes a scalar broadcast in place.
     for (vector::TransferReadOp read : reads) {
       rewriter.setInsertionPoint(read);
       auto broadcast = rewriter.create<vector::BroadcastOp>(
@@ -409,7 +382,6 @@ private:
     if (local->use_empty())
       rewriter.eraseOp(local);
 
-    // The caller's packaging disappears with its last use.
     if (Operation *producer = operand.getDefiningOp();
         producer && producer->use_empty())
       rewriter.eraseOp(producer);
@@ -455,9 +427,8 @@ struct PullFillIntoVectorFunction
     : public impl::PullFillIntoVectorFunctionBase<PullFillIntoVectorFunction> {
   using Base = impl::PullFillIntoVectorFunctionBase<PullFillIntoVectorFunction>;
 
-  // The lane-usage models travel with the pass so both bishengir-opt and
-  // bishengir-compile receive them through the pass manager's
-  // dependent-dialect registry; the rewrite loop stays out of registration.
+  // The models travel with the pass so both bishengir-opt and
+  // bishengir-compile receive them through the dependent-dialect registry.
   void getDependentDialects(DialectRegistry &registry) const override {
     Base::getDependentDialects(registry);
     bishengir::registerLaneUsageModels(registry);
