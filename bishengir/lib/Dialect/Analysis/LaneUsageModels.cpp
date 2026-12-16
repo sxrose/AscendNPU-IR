@@ -400,6 +400,53 @@ struct BroadcastLaneDependencyModel
 };
 
 //===----------------------------------------------------------------------===//
+// vector.transfer_write model
+//===----------------------------------------------------------------------===//
+
+// A masked rank-one tensor write consumes only the lanes its constant mask
+// enables. The write's result is a tensor, not a lane-indexed vector, so
+// this is a terminal use: only operand 0 (the data vector) is modeled, and
+// every unsupported case conservatively demands all lanes.
+struct TransferWriteLaneUsageModel
+    : LaneUsageOpInterface::FallbackModel<TransferWriteLaneUsageModel> {
+  LogicalResult getUsedLanes(Operation *base, OpOperand &operand,
+                             llvm::BitVector &used) const {
+    auto write = cast<vector::TransferWriteOp>(base);
+    if (operand.getOperandNumber() != 0)
+      return failure();
+    auto vec = getTrackableVecType(write.getVector().getType());
+    if (!vec || vec->getShape().size() != 1)
+      return failure();
+    if (!write.getPermutationMap().isMinorIdentity())
+      return failure();
+    auto dest = dyn_cast<RankedTensorType>(write.getSource().getType());
+    if (!dest || dest.getRank() != 1 ||
+        dest.getElementType() != vec->getElementType())
+      return failure();
+    Value mask = write.getMask();
+    auto constantMask =
+        mask ? mask.getDefiningOp<vector::ConstantMaskOp>() : nullptr;
+    if (!constantMask)
+      return failure();
+    auto maskVec = getTrackableVecType(constantMask.getType());
+    if (!maskVec || maskVec->getShape() != vec->getShape())
+      return failure();
+    llvm::SmallVector<int64_t> dimSizes =
+        toInt64Array(constantMask.getMaskDimSizes());
+    if (dimSizes.size() != 1)
+      return failure();
+    int64_t numEnabled = dimSizes[0];
+    if (numEnabled < 0 || numEnabled > (int64_t)used.size())
+      return failure();
+    // Masked-off lanes cannot contribute; [0, K) is a conservative upper
+    // bound because out-of-bounds enabled lanes also write nothing.
+    for (int64_t lane = 0; lane < numEnabled; ++lane)
+      used.set(lane);
+    return success();
+  }
+};
+
+//===----------------------------------------------------------------------===//
 // Registration
 //===----------------------------------------------------------------------===//
 
@@ -555,6 +602,7 @@ void bishengir::registerLaneUsageModels(DialectRegistry &registry) {
   });
   registry.addExtension(+[](MLIRContext *ctx, vector::VectorDialect *) {
     vector::ExtractOp::attachInterface<ExtractLaneUsageModel>(*ctx);
+    vector::TransferWriteOp::attachInterface<TransferWriteLaneUsageModel>(*ctx);
     vector::ExtractOp::attachInterface<ExtractLaneDependencyModel>(*ctx);
     vector::ExtractStridedSliceOp::attachInterface<
         ExtractStridedSliceLaneDependencyModel>(*ctx);

@@ -34,6 +34,7 @@
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/Dialect/Vector/IR/VectorOps.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/BuiltinOps.h"
@@ -67,9 +68,9 @@ namespace {
 
 DialectRegistry makeRegistry(bool withModels) {
   DialectRegistry registry;
-  registry
-      .insert<func::FuncDialect, arith::ArithDialect, math::MathDialect,
-              vector::VectorDialect, scf::SCFDialect, cf::ControlFlowDialect>();
+  registry.insert<func::FuncDialect, arith::ArithDialect, math::MathDialect,
+                  vector::VectorDialect, scf::SCFDialect,
+                  cf::ControlFlowDialect, tensor::TensorDialect>();
   if (withModels)
     bishengir::registerLaneUsageModels(registry);
   return registry;
@@ -83,6 +84,15 @@ LaneUsageAnalysis::Options transferReadOptions() {
 }
 
 // Producers from two dialects: vector.transfer_read and arith.constant.
+// Every lane meaningful: the bit-pattern view used by clients that reason
+// about observed padding values, e.g. the pull-scalar-args lane proof.
+LaneUsageAnalysis::Options allLanesMeaningfulOptions() {
+  LaneUsageAnalysis::Options options;
+  options.addProducer<vector::TransferReadOp>(
+      bishengir::makeAllLanesMeaningfulProducer());
+  return options;
+}
+
 LaneUsageAnalysis::Options transferReadAndConstantOptions() {
   LaneUsageAnalysis::Options options;
   options.addProducer<vector::TransferReadOp>(
@@ -571,6 +581,156 @@ module {
   expectMask(*holder.analysis, v, "0100");
   EXPECT_TRUE(holder.analysis->mayBeUsed(v, 1));
   EXPECT_FALSE(holder.analysis->isCompletelyUnused(v));
+}
+
+//===----------------------------------------------------------------------===//
+// Masked tensor writes
+//===----------------------------------------------------------------------===//
+
+// The transfer_write usage model reports the lanes its constant mask
+// enables; demand then propagates back through the elementwise multiply.
+TEST(LaneUsageMaskedTensorWrite, ConstantMaskPrefixIsUsed) {
+  constexpr llvm::StringLiteral kIR = R"mlir(
+module {
+  func.func @test(%mem: memref<4xf32>) -> tensor<4xf32> {
+    %c0 = arith.constant 0 : index
+    %pad = arith.constant 0.0 : f32
+    %rmask = vector.constant_mask [1] : vector<4xi1>
+    %v = vector.transfer_read %mem[%c0], %pad, %rmask {in_bounds = [true]}
+        : memref<4xf32>, vector<4xf32>
+    %x = arith.mulf %v, %v : vector<4xf32>
+    %wmask = vector.constant_mask [1] : vector<4xi1>
+    %dst = tensor.empty() : tensor<4xf32>
+    %w = vector.transfer_write %x, %dst[%c0], %wmask {in_bounds = [true]}
+        : vector<4xf32>, tensor<4xf32>
+    return %w : tensor<4xf32>
+  }
+}
+)mlir";
+  AnalysisHolder holder = analyze(kIR, allLanesMeaningfulOptions());
+  expectMask(*holder.analysis, findTransferRead(holder.func), "1000");
+}
+
+TEST(LaneUsageMaskedTensorWrite, TwoLaneWriteDemandsTwoLanes) {
+  constexpr llvm::StringLiteral kIR = R"mlir(
+module {
+  func.func @test(%mem: memref<4xf32>) -> tensor<4xf32> {
+    %c0 = arith.constant 0 : index
+    %pad = arith.constant 0.0 : f32
+    %rmask = vector.constant_mask [1] : vector<4xi1>
+    %v = vector.transfer_read %mem[%c0], %pad, %rmask {in_bounds = [true]}
+        : memref<4xf32>, vector<4xf32>
+    %x = arith.mulf %v, %v : vector<4xf32>
+    %wmask = vector.constant_mask [2] : vector<4xi1>
+    %dst = tensor.empty() : tensor<4xf32>
+    %w = vector.transfer_write %x, %dst[%c0], %wmask {in_bounds = [true]}
+        : vector<4xf32>, tensor<4xf32>
+    return %w : tensor<4xf32>
+  }
+}
+)mlir";
+  AnalysisHolder holder = analyze(kIR, allLanesMeaningfulOptions());
+  expectMask(*holder.analysis, findTransferRead(holder.func), "1100");
+}
+
+TEST(LaneUsageMaskedTensorWrite, DynamicWriteMaskDemandsAllLanes) {
+  constexpr llvm::StringLiteral kIR = R"mlir(
+module {
+  func.func @test(%mem: memref<4xf32>, %wmask: vector<4xi1>) -> tensor<4xf32> {
+    %c0 = arith.constant 0 : index
+    %pad = arith.constant 0.0 : f32
+    %rmask = vector.constant_mask [1] : vector<4xi1>
+    %v = vector.transfer_read %mem[%c0], %pad, %rmask {in_bounds = [true]}
+        : memref<4xf32>, vector<4xf32>
+    %x = arith.mulf %v, %v : vector<4xf32>
+    %dst = tensor.empty() : tensor<4xf32>
+    %w = vector.transfer_write %x, %dst[%c0], %wmask {in_bounds = [true]}
+        : vector<4xf32>, tensor<4xf32>
+    return %w : tensor<4xf32>
+  }
+}
+)mlir";
+  AnalysisHolder holder = analyze(kIR, allLanesMeaningfulOptions());
+  expectMask(*holder.analysis, findTransferRead(holder.func), "1111");
+}
+
+TEST(LaneUsageMaskedTensorWrite, UnmaskedWriteDemandsAllLanes) {
+  constexpr llvm::StringLiteral kIR = R"mlir(
+module {
+  func.func @test(%mem: memref<4xf32>) -> tensor<4xf32> {
+    %c0 = arith.constant 0 : index
+    %pad = arith.constant 0.0 : f32
+    %rmask = vector.constant_mask [1] : vector<4xi1>
+    %v = vector.transfer_read %mem[%c0], %pad, %rmask {in_bounds = [true]}
+        : memref<4xf32>, vector<4xf32>
+    %x = arith.mulf %v, %v : vector<4xf32>
+    %dst = tensor.empty() : tensor<4xf32>
+    %w = vector.transfer_write %x, %dst[%c0] {in_bounds = [true]}
+        : vector<4xf32>, tensor<4xf32>
+    return %w : tensor<4xf32>
+  }
+}
+)mlir";
+  AnalysisHolder holder = analyze(kIR, allLanesMeaningfulOptions());
+  expectMask(*holder.analysis, findTransferRead(holder.func), "1111");
+}
+
+// A lane-1 extract alongside the one-lane write unions its own demand.
+TEST(LaneUsageMaskedTensorWrite, ExtractAddsToWriteDemand) {
+  constexpr llvm::StringLiteral kIR = R"mlir(
+module {
+  func.func @test(%mem: memref<4xf32>) -> f32 {
+    %c0 = arith.constant 0 : index
+    %pad = arith.constant 0.0 : f32
+    %rmask = vector.constant_mask [1] : vector<4xi1>
+    %v = vector.transfer_read %mem[%c0], %pad, %rmask {in_bounds = [true]}
+        : memref<4xf32>, vector<4xf32>
+    %x = arith.mulf %v, %v : vector<4xf32>
+    %e = vector.extract %x[1] : f32 from vector<4xf32>
+    %wmask = vector.constant_mask [1] : vector<4xi1>
+    %dst = tensor.empty() : tensor<4xf32>
+    %w = vector.transfer_write %x, %dst[%c0], %wmask {in_bounds = [true]}
+        : vector<4xf32>, tensor<4xf32>
+    return %e : f32
+  }
+}
+)mlir";
+  AnalysisHolder holder = analyze(kIR, allLanesMeaningfulOptions());
+  expectMask(*holder.analysis, findTransferRead(holder.func), "1100");
+}
+
+// The motivating two-read VF shape: two masked 64-lane reads, an elementwise
+// multiply chain, and a one-lane masked tensor write. With the write model
+// active, the write demands only lane 0 of each read (baseline without the
+// model: all 64 lanes).
+TEST(LaneUsageMaskedTensorWrite, MotivatingTwoReadVF) {
+  constexpr llvm::StringLiteral kIR = R"mlir(
+module {
+  func.func @test(%a: tensor<1xf32>, %b: tensor<1xf32>, %out: tensor<1xf32>)
+      -> tensor<1xf32> {
+    %c0 = arith.constant 0 : index
+    %pad = arith.constant 0.000000e+00 : f32
+    %minus_one = arith.constant dense<-1.000000e+00> : vector<64xf32>
+    %mask = vector.constant_mask [1] : vector<64xi1>
+    %va = vector.transfer_read %a[%c0], %pad, %mask {in_bounds = [true]}
+        : tensor<1xf32>, vector<64xf32>
+    %vb = vector.transfer_read %b[%c0], %pad, %mask {in_bounds = [true]}
+        : tensor<1xf32>, vector<64xf32>
+    %p0 = arith.mulf %va, %vb : vector<64xf32>
+    %p1 = arith.mulf %p0, %minus_one : vector<64xf32>
+    %w = vector.transfer_write %p1, %out[%c0], %mask {in_bounds = [true]}
+        : vector<64xf32>, tensor<1xf32>
+    return %w : tensor<1xf32>
+  }
+}
+)mlir";
+  AnalysisHolder holder = analyze(kIR, allLanesMeaningfulOptions());
+  expectMask(
+      *holder.analysis, findTransferRead(holder.func, 0),
+      "1000000000000000000000000000000000000000000000000000000000000000");
+  expectMask(
+      *holder.analysis, findTransferRead(holder.func, 1),
+      "1000000000000000000000000000000000000000000000000000000000000000");
 }
 
 //===----------------------------------------------------------------------===//
