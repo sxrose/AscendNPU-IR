@@ -731,6 +731,16 @@ module {
   expectMask(
       *holder.analysis, findTransferRead(holder.func, 1),
       "1000000000000000000000000000000000000000000000000000000000000000");
+  // The claimed baseline: the same VF without the registered write model
+  // falls back to demanding all 64 lanes of both reads.
+  AnalysisHolder baseline = analyze(kIR, allLanesMeaningfulOptions(),
+                                    /*withModels=*/false);
+  expectMask(
+      *baseline.analysis, findTransferRead(baseline.func, 0),
+      "1111111111111111111111111111111111111111111111111111111111111111");
+  expectMask(
+      *baseline.analysis, findTransferRead(baseline.func, 1),
+      "1111111111111111111111111111111111111111111111111111111111111111");
 }
 
 //===----------------------------------------------------------------------===//
