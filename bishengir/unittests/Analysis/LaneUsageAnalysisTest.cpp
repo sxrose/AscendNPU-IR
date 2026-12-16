@@ -83,7 +83,6 @@ LaneUsageAnalysis::Options transferReadOptions() {
   return options;
 }
 
-// Producers from two dialects: vector.transfer_read and arith.constant.
 // Every lane meaningful: the bit-pattern view used by clients that reason
 // about observed padding values, e.g. the pull-scalar-args lane proof.
 LaneUsageAnalysis::Options allLanesMeaningfulOptions() {
@@ -93,6 +92,7 @@ LaneUsageAnalysis::Options allLanesMeaningfulOptions() {
   return options;
 }
 
+// Producers from two dialects: vector.transfer_read and arith.constant.
 LaneUsageAnalysis::Options transferReadAndConstantOptions() {
   LaneUsageAnalysis::Options options;
   options.addProducer<vector::TransferReadOp>(
