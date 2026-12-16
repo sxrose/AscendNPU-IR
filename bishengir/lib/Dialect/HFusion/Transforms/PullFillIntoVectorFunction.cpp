@@ -208,8 +208,6 @@ static Value matchSingletonProducer(Value operand, Type scalarType) {
   if (auto splat = dyn_cast<tensor::SplatOp>(def))
     return splat.getInput();
   if (auto fill = dyn_cast<linalg::FillOp>(def)) {
-    // linalg.fill may cast its input; only an exact scalar type can be
-    // passed on without a conversion.
     if (fill.getInputs().front().getType() != scalarType)
       return nullptr;
     return fill.getInputs().front();
