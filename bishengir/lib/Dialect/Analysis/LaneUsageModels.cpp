@@ -440,6 +440,8 @@ struct TransferWriteLaneUsageModel
       return failure();
     // Masked-off lanes cannot contribute; [0, K) is a conservative upper
     // bound because out-of-bounds enabled lanes also write nothing.
+    // Dest extent and in_bounds are intentionally unchecked; over-demand
+    // stays sound.
     for (int64_t lane = 0; lane < numEnabled; ++lane)
       used.set(lane);
     return success();
