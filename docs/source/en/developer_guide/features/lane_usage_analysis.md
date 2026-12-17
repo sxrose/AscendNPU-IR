@@ -139,7 +139,7 @@ LaneUsageAnalysis analysis(funcOp, options);
 
 ## Building and Testing
 
-The core lives in `BiShengIRAnalysis` (links only MLIR IR, interfaces, and func); the standard-dialect models live in `BiShengIRLaneUsageModels`. Both are built by the normal `cmake --build build`.
+The lane-usage sources in `BiShengIRAnalysis` depend only on MLIR IR, the control-flow interfaces, and the lane interfaces; the target's `MLIRFuncDialect`/`MLIRTensorDialect`/`MLIRTensorUtils` links serve the pre-existing analyses in the same directory. The standard-dialect models live in `BiShengIRLaneUsageModels`. Both are built by the normal `cmake --build build`.
 
 Coverage is a C++ GTest suite with no lit tests and no IR-attribute output — every case asserts query results through the C++ API:
 
