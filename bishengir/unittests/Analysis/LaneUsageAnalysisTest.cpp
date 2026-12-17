@@ -1615,8 +1615,10 @@ struct PerResultOperandDependencyModel
   }
 };
 
-// result lanes are covered, but the source lane for result lane 0 is outside
-// the four-lane operand: a model bug the analysis must not silently accept.
+// result lanes are covered, but the source lane for result lane 0 is
+// outside the four-lane operand: a model bug the analysis must not
+// silently accept. The bogus lane is also past the map's old drop-all
+// bound, so a lane-level filter would hide it as covered-empty.
 struct OutOfRangeLaneDependencyModel
     : public bishengir::LaneDependencyOpInterface::FallbackModel<
           OutOfRangeLaneDependencyModel> {
@@ -1630,7 +1632,7 @@ struct OutOfRangeLaneDependencyModel
       deps.setNoDependency(1, j);
     }
     // Overwrite the valid entry for result lane 0 with an out-of-range lane.
-    deps.setDependency(0, 0, 4);
+    deps.setDependency(0, 0, ~0u);
     return success();
   }
 };
