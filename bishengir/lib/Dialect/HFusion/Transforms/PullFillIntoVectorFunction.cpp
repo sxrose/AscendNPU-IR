@@ -127,9 +127,9 @@ static ReadKind classifySingletonRead(vector::TransferReadOp read,
 // Padded-lane proof
 //===----------------------------------------------------------------------===//
 
-static bool containsVectorIntDivRem(func::FuncOp func) {
+static bool containsVectorIntDivRem(func::FuncOp callee) {
   bool found = false;
-  func.walk([&](Operation *op) {
+  callee.walk([&](Operation *op) {
     if (!isa<arith::DivSIOp, arith::DivUIOp, arith::CeilDivSIOp,
              arith::CeilDivUIOp, arith::FloorDivSIOp, arith::RemSIOp,
              arith::RemUIOp>(op))
@@ -410,9 +410,9 @@ private:
         forOp.getYieldedValues()[cast<OpResult>(value).getResultNumber()]);
   }
 
-  static bool hasMaskedReshapedTransferRead(func::FuncOp func) {
+  static bool hasMaskedReshapedTransferRead(func::FuncOp callee) {
     bool affected = false;
-    func.walk([&](vector::TransferReadOp read) {
+    callee.walk([&](vector::TransferReadOp read) {
       if (affected || !read.getMask())
         return;
       affected = hasReshapeOrigin(read.getSource());
