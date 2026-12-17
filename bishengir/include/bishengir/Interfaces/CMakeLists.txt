@@ -11,6 +11,7 @@ add_dependencies(mlir-headers MLIRBiShengIREnumsIncGen)
 add_dependencies(mlir-headers MLIRBiShengIRAttributesIncGen)
 
 add_mlir_interface(AggregatedOpInterface)
+add_mlir_interface(LaneUsageInterfaces)
 
 # Vendor CopyOpInterface only on LLVM 22+ (MLIR removed it in PR #157711).
 # On LLVM < 22 MLIR still ships it and the shared include guard in

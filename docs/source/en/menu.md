@@ -21,6 +21,7 @@
     <!-- npu="950" id1 -->
     - [Vector Layout Analysis](developer_guide/features/analyze_vector_layout.md)
     <!-- end id1 -->
+    - [Vector Lane Usage Analysis](developer_guide/features/lane_usage_analysis.md)
     - [Auto Blockify](developer_guide/features/auto_blockify.md)
     - [Auto Flatten](developer_guide/features/auto_flatten.md)
     - [Automatic Fusion and Scheduling](developer_guide/features/hfusion_auto_schedule.md)

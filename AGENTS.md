@@ -17,6 +17,11 @@
   template, or generator instead.
 - Keep changes focused and consistent with nearby code. Avoid unrelated cleanup
   or refactoring in the same change.
+- Do not state that something is unsupported. Anything not implemented and
+  tested is unsupported by default; a disclaimer only adds noise. Comments and
+  documentation say what code does and why. A regression test for a fixed crash
+  or undefined behavior pins the fix by what it asserts, without declaring a
+  support boundary.
 
 ## Commit Messages
 
