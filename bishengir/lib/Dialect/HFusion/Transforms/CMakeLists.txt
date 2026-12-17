@@ -58,7 +58,7 @@ add_bishengir_dialect_library(BiShengIRHFusionTransforms
   PrepareI1Nx1ForVectorization.cpp
   PrepareL1Gather.cpp
   PreVectorizationFusion.cpp
-  PullFillIntoVectorFunction.cpp
+  PullScalarInputsIntoVectorFunction.cpp
   ReCacheIO.cpp
   RemoveCacheIO.cpp
   RemoveMaskFromUnalignedReductionLoop.cpp
@@ -93,6 +93,7 @@ add_bishengir_dialect_library(BiShengIRHFusionTransforms
   Support
 
   LINK_LIBS PUBLIC
+  BiShengIRLaneUsageModels
   BiShengIRDialectUtils
   BiShengIRSchedule
   BiShengIRSCFTransformOps
