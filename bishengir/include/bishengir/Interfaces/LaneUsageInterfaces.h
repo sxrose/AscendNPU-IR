@@ -87,15 +87,6 @@ public:
     return it->second.lanes[resultLane];
   }
 
-  /// Operand indices with any coverage entry.
-  llvm::SmallVector<unsigned> getCoveredOperandIndices() const {
-    llvm::SmallVector<unsigned> result;
-    for (const auto &kv : operands)
-      result.push_back(kv.first);
-    llvm::sort(result);
-    return result;
-  }
-
 private:
   struct OperandCoverage {
     std::vector<bool> covered;
