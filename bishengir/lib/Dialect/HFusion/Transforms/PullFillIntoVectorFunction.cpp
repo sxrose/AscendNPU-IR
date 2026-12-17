@@ -13,9 +13,9 @@
 //     entry, preserving the caller-provided accumulator destination.
 //   * A tensor<1xT> argument whose caller-side value carries one scalar is
 //     passed as that scalar directly, and every VF-internal read of the
-//     singleton is folded into a broadcast of the scalar. Only reads whose
-//     padding lanes are provably unobservable (LaneUsageAnalysis) are
-//     folded, so no input store or vector load survives.
+//     singleton is folded into a broadcast of the scalar. Padded reads fold
+//     only when LaneUsageAnalysis proves no padding lane is observed, so no
+//     input store or vector load survives.
 //
 //===----------------------------------------------------------------------===//
 
