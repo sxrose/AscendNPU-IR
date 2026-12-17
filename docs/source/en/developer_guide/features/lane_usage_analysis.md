@@ -28,7 +28,7 @@ The analysis lives in side tables only; it never mutates the IR.
 
 ## Algorithm Principle
 
-The analysis performs one ordered walk over the function plus a local monotone propagation, reaching a fixed point in near-linear time in the number of operations. It is deliberately not a sparse data-flow analysis: the per-value state is small (one bit-vector per value class) and the walk order suffices.
+The analysis performs one ordered walk over the function plus a local monotone propagation, reaching a fixed point in time near-linear in the number of operations **for a fixed lane width**: demand moves per bit through the dependency records, so the propagation cost scales with the lane count, and each worklist drain allocates a bit vector per record. It is deliberately not a sparse data-flow analysis: the per-value state is small (one bit-vector per value class) and the walk order suffices.
 
 The state model has three parts:
 
