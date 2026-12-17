@@ -44,7 +44,6 @@ namespace mlir {
 } // namespace mlir
 
 using namespace mlir;
-using bishengir::LaneUsageAnalysis;
 
 namespace {
 
@@ -157,11 +156,11 @@ public:
     if (hasIntDivRem)
       return false;
     if (!analysis) {
-      LaneUsageAnalysis::Options options;
+      bishengir::LaneUsageAnalysis::Options options;
       options.addProducer<vector::TransferReadOp>(
           bishengir::makeAllLanesMeaningfulProducer());
-      analysis =
-          std::make_unique<LaneUsageAnalysis>(callee.getOperation(), options);
+      analysis = std::make_unique<bishengir::LaneUsageAnalysis>(
+          callee.getOperation(), options);
     }
     auto vec = cast<VectorType>(read.getVector().getType());
     unsigned width = vec.getShape().front();
@@ -178,7 +177,7 @@ private:
   func::FuncOp callee;
   bool checkedIntDivRem = false;
   bool hasIntDivRem = false;
-  std::unique_ptr<LaneUsageAnalysis> analysis;
+  std::unique_ptr<bishengir::LaneUsageAnalysis> analysis;
 };
 
 //===----------------------------------------------------------------------===//
