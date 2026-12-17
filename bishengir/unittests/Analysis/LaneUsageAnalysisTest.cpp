@@ -1443,6 +1443,38 @@ TEST(LaneUsageModelTables, ShuffleEmptyMaskZeroDResultIsConservative) {
   expectMask(analysis, v2, "1");
 }
 
+TEST(LaneUsageModelTables, MalformedPositionsAndPermutationsFail) {
+  // Built through C++ without verification: an out-of-range extract position
+  // and a duplicate transpose permutation would both fold into a valid lane
+  // and produce wrong precise demand; the models must fail so the analysis
+  // demands all lanes.
+  {
+    Built built = buildFunction(/*withModels=*/true);
+    OpBuilder b(&built.func.getBody());
+    Location loc = b.getUnknownLoc();
+    VectorType f32Vec = VectorType::get({2, 4}, b.getF32Type());
+    Value v = b.create<arith::ConstantOp>(
+        loc, DenseElementsAttr::get(f32Vec, APFloat(0.0f)));
+    b.create<vector::ExtractOp>(loc, v, ArrayRef<int64_t>{1, -1});
+    b.create<func::ReturnOp>(loc, ValueRange{});
+    LaneUsageAnalysis analysis(built.func, constantProducerOptions());
+    expectMask(analysis, v, "11111111");
+  }
+  {
+    Built built = buildFunction(/*withModels=*/true);
+    OpBuilder b(&built.func.getBody());
+    Location loc = b.getUnknownLoc();
+    VectorType f32Vec = VectorType::get({2, 2}, b.getF32Type());
+    Value v = b.create<arith::ConstantOp>(
+        loc, DenseElementsAttr::get(f32Vec, APFloat(0.0f)));
+    Value t = b.create<vector::TransposeOp>(loc, v, ArrayRef<int64_t>{0, 0});
+    b.create<vector::ExtractOp>(loc, t, ArrayRef<int64_t>{0, 1});
+    b.create<func::ReturnOp>(loc, ValueRange{});
+    LaneUsageAnalysis analysis(built.func, constantProducerOptions());
+    expectMask(analysis, v, "1111");
+  }
+}
+
 TEST(LaneUsageModelTables, ExtractSubvectorEveryLane) {
   // Independent table: subvector lane j of row 1 in 2x2 hits source lane
   // 2 + j.

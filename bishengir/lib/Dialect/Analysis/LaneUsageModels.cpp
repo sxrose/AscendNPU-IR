@@ -44,12 +44,18 @@ using bishengir::detail::getTrackableVecType;
 
 namespace {
 
-/// Row-major linear offset of `coords` within `shape`.
-int64_t rowMajorOffset(ArrayRef<int64_t> shape, ArrayRef<int64_t> coords) {
+/// Row-major linear offset of `coords` within `shape`, or std::nullopt
+/// when a coordinate is negative or reaches past its dimension: unchecked
+/// folding would alias out-of-range coordinates into a valid lane.
+std::optional<int64_t> rowMajorOffset(ArrayRef<int64_t> shape,
+                                      ArrayRef<int64_t> coords) {
   assert(shape.size() == coords.size());
   int64_t offset = 0;
-  for (unsigned d = 0, e = shape.size(); d != e; ++d)
+  for (unsigned d = 0, e = shape.size(); d != e; ++d) {
+    if (coords[d] < 0 || coords[d] >= shape[d])
+      return std::nullopt;
     offset = offset * shape[d] + coords[d];
+  }
   return offset;
 }
 
@@ -137,10 +143,11 @@ struct ExtractLaneUsageModel
       return failure();
     if (position->size() != sourceVec->getShape().size())
       return failure();
-    int64_t lane = rowMajorOffset(sourceVec->getShape(), *position);
-    if (lane < 0 || lane >= (int64_t)used.size())
+    std::optional<int64_t> lane =
+        rowMajorOffset(sourceVec->getShape(), *position);
+    if (!lane)
       return failure();
-    used.set(lane);
+    used.set(*lane);
     return success();
   }
 };
@@ -169,10 +176,11 @@ struct ExtractLaneDependencyModel
       llvm::SmallVector<int64_t> resultCoords =
           rowMajorCoords(resultVec->getShape(), j);
       sourceCoords.append(resultCoords.begin(), resultCoords.end());
-      int64_t lane = rowMajorOffset(sourceVec->getShape(), sourceCoords);
-      if (lane < 0 || lane >= (int64_t)getNumLanes(*sourceVec))
+      std::optional<int64_t> lane =
+          rowMajorOffset(sourceVec->getShape(), sourceCoords);
+      if (!lane || *lane >= (int64_t)getNumLanes(*sourceVec))
         return failure();
-      deps.setDependency(/*operandIdx=*/0, j, (unsigned)lane);
+      deps.setDependency(/*operandIdx=*/0, j, (unsigned)*lane);
     }
     return success();
   }
@@ -220,10 +228,11 @@ struct ExtractStridedSliceLaneDependencyModel
         else
           sourceCoords.push_back(resultCoords[d]);
       }
-      int64_t lane = rowMajorOffset(sourceVec->getShape(), sourceCoords);
-      if (lane < 0 || lane >= (int64_t)getNumLanes(*sourceVec))
+      std::optional<int64_t> lane =
+          rowMajorOffset(sourceVec->getShape(), sourceCoords);
+      if (!lane || *lane >= (int64_t)getNumLanes(*sourceVec))
         return failure();
-      deps.setDependency(/*operandIdx=*/0, j, (unsigned)lane);
+      deps.setDependency(/*operandIdx=*/0, j, (unsigned)*lane);
     }
     return success();
   }
@@ -281,12 +290,13 @@ struct ShuffleLaneDependencyModel
       }
       if (sourceCoords.size() != sourceVec.getShape().size())
         return failure();
-      int64_t lane = rowMajorOffset(sourceVec.getShape(), sourceCoords);
-      if (lane < 0 || lane >= (int64_t)getNumLanes(sourceVec))
+      std::optional<int64_t> lane =
+          rowMajorOffset(sourceVec.getShape(), sourceCoords);
+      if (!lane || *lane >= (int64_t)getNumLanes(sourceVec))
         return failure();
       // The non-selected operand must be covered empty: an uncovered
       // (operand, result lane) pair would receive conservative demand.
-      deps.setDependency(fromV1 ? v1Idx : v2Idx, j, (unsigned)lane);
+      deps.setDependency(fromV1 ? v1Idx : v2Idx, j, (unsigned)*lane);
       deps.setNoDependency(fromV1 ? v2Idx : v1Idx, j);
     }
     return success();
@@ -314,17 +324,25 @@ struct TransposeLaneDependencyModel
     for (unsigned d = 0; d != rank; ++d)
       if (permutation[d] < 0 || permutation[d] >= (int64_t)rank)
         return failure();
-
+    // A duplicate entry overwrites one source coordinate and leaves
+    // another stale, mapping demand to wrong lanes.
+    llvm::SmallVector<bool, 4> seen(rank, false);
+    for (unsigned d = 0; d != rank; ++d) {
+      if (seen[permutation[d]])
+        return failure();
+      seen[permutation[d]] = true;
+    }
     for (unsigned j = 0, e = getNumLanes(*resultVec); j != e; ++j) {
       llvm::SmallVector<int64_t> resultCoords =
           rowMajorCoords(resultVec->getShape(), j);
       llvm::SmallVector<int64_t> sourceCoords(rank);
       for (unsigned d = 0; d != rank; ++d)
         sourceCoords[permutation[d]] = resultCoords[d];
-      int64_t lane = rowMajorOffset(sourceVec->getShape(), sourceCoords);
-      if (lane < 0 || lane >= (int64_t)getNumLanes(*sourceVec))
+      std::optional<int64_t> lane =
+          rowMajorOffset(sourceVec->getShape(), sourceCoords);
+      if (!lane || *lane >= (int64_t)getNumLanes(*sourceVec))
         return failure();
-      deps.setDependency(/*operandIdx=*/0, j, (unsigned)lane);
+      deps.setDependency(/*operandIdx=*/0, j, (unsigned)*lane);
     }
     return success();
   }
@@ -390,10 +408,11 @@ struct BroadcastLaneDependencyModel
           coord = 0;
         sourceCoords.push_back(coord);
       }
-      int64_t lane = rowMajorOffset(sourceVec->getShape(), sourceCoords);
-      if (lane < 0 || lane >= (int64_t)getNumLanes(*sourceVec))
+      std::optional<int64_t> lane =
+          rowMajorOffset(sourceVec->getShape(), sourceCoords);
+      if (!lane || *lane >= (int64_t)getNumLanes(*sourceVec))
         return failure();
-      deps.setDependency(/*operandIdx=*/0, j, (unsigned)lane);
+      deps.setDependency(/*operandIdx=*/0, j, (unsigned)*lane);
     }
     return success();
   }
@@ -544,8 +563,10 @@ void lane_usage::markLanesDisabledByConstantMask(vector::TransferReadOp read,
     for (unsigned d = 0; d != resultRank; ++d)
       if (resultToMaskDim[d] >= 0)
         maskCoords[resultToMaskDim[d]] = resultCoords[d];
-    int64_t maskLane = rowMajorOffset(maskShape, maskCoords);
-    if (!values[maskLane])
+    std::optional<int64_t> maskLane = rowMajorOffset(maskShape, maskCoords);
+    if (!maskLane)
+      continue;
+    if (!values[*maskLane])
       inactive.set(j);
   }
 }
