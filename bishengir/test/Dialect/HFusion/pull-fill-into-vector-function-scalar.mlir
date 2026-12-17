@@ -760,6 +760,218 @@ func.func @divisor_caller(%seed: f32, %num: vector<8xi32>, %den: vector<8xi32>,
 
 // -----
 
+// One case per remaining veto op: each VF contains exactly one div/rem, so
+// narrowing the isa-pack to any subset folds that VF and fails its check.
+// CHECK-LABEL: func.func @divui_vf(
+// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
+// CHECK: vector.transfer_read %[[S]]
+// CHECK: arith.divui
+// CHECK-NOT: vector.broadcast
+func.func @divui_vf(%s: tensor<1xf32>, %num: vector<8xi32>, %den: vector<8xi32>,
+                    %dst: tensor<8xf32>) -> (tensor<8xf32>, i32)
+    attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %mask = vector.constant_mask [1] : vector<8xi1>
+  %v = vector.transfer_read %s[%c0], %pad, %mask {in_bounds = [true]}
+      : tensor<1xf32>, vector<8xf32>
+  %q = arith.divui %num, %den : vector<8xi32>
+  %e = vector.extract %q[0] : i32 from vector<8xi32>
+  %w = vector.transfer_write %v, %dst[%c0], %mask {in_bounds = [true]}
+      : vector<8xf32>, tensor<8xf32>
+  return %w, %e : tensor<8xf32>, i32
+}
+
+// CHECK-LABEL: func.func @divui_caller(
+// CHECK: tensor.from_elements
+// CHECK: call @divui_vf
+func.func @divui_caller(%seed: f32, %num: vector<8xi32>, %den: vector<8xi32>,
+                        %dst: tensor<8xf32>) -> (tensor<8xf32>, i32) {
+  %t = tensor.from_elements %seed : tensor<1xf32>
+  %r:2 = func.call @divui_vf(%t, %num, %den, %dst) {hivm.vector_function}
+      : (tensor<1xf32>, vector<8xi32>, vector<8xi32>, tensor<8xf32>)
+      -> (tensor<8xf32>, i32)
+  return %r#0, %r#1 : tensor<8xf32>, i32
+}
+
+// -----
+
+// CHECK-LABEL: func.func @ceildivsi_vf(
+// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
+// CHECK: vector.transfer_read %[[S]]
+// CHECK: arith.ceildivsi
+// CHECK-NOT: vector.broadcast
+func.func @ceildivsi_vf(%s: tensor<1xf32>, %num: vector<8xi32>,
+                        %den: vector<8xi32>,
+                        %dst: tensor<8xf32>) -> (tensor<8xf32>, i32)
+    attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %mask = vector.constant_mask [1] : vector<8xi1>
+  %v = vector.transfer_read %s[%c0], %pad, %mask {in_bounds = [true]}
+      : tensor<1xf32>, vector<8xf32>
+  %q = arith.ceildivsi %num, %den : vector<8xi32>
+  %e = vector.extract %q[0] : i32 from vector<8xi32>
+  %w = vector.transfer_write %v, %dst[%c0], %mask {in_bounds = [true]}
+      : vector<8xf32>, tensor<8xf32>
+  return %w, %e : tensor<8xf32>, i32
+}
+
+// CHECK-LABEL: func.func @ceildivsi_caller(
+// CHECK: tensor.from_elements
+// CHECK: call @ceildivsi_vf
+func.func @ceildivsi_caller(%seed: f32, %num: vector<8xi32>,
+                            %den: vector<8xi32>,
+                            %dst: tensor<8xf32>) -> (tensor<8xf32>, i32) {
+  %t = tensor.from_elements %seed : tensor<1xf32>
+  %r:2 = func.call @ceildivsi_vf(%t, %num, %den, %dst) {hivm.vector_function}
+      : (tensor<1xf32>, vector<8xi32>, vector<8xi32>, tensor<8xf32>)
+      -> (tensor<8xf32>, i32)
+  return %r#0, %r#1 : tensor<8xf32>, i32
+}
+
+// -----
+
+// CHECK-LABEL: func.func @ceildivui_vf(
+// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
+// CHECK: vector.transfer_read %[[S]]
+// CHECK: arith.ceildivui
+// CHECK-NOT: vector.broadcast
+func.func @ceildivui_vf(%s: tensor<1xf32>, %num: vector<8xi32>,
+                        %den: vector<8xi32>,
+                        %dst: tensor<8xf32>) -> (tensor<8xf32>, i32)
+    attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %mask = vector.constant_mask [1] : vector<8xi1>
+  %v = vector.transfer_read %s[%c0], %pad, %mask {in_bounds = [true]}
+      : tensor<1xf32>, vector<8xf32>
+  %q = arith.ceildivui %num, %den : vector<8xi32>
+  %e = vector.extract %q[0] : i32 from vector<8xi32>
+  %w = vector.transfer_write %v, %dst[%c0], %mask {in_bounds = [true]}
+      : vector<8xf32>, tensor<8xf32>
+  return %w, %e : tensor<8xf32>, i32
+}
+
+// CHECK-LABEL: func.func @ceildivui_caller(
+// CHECK: tensor.from_elements
+// CHECK: call @ceildivui_vf
+func.func @ceildivui_caller(%seed: f32, %num: vector<8xi32>,
+                            %den: vector<8xi32>,
+                            %dst: tensor<8xf32>) -> (tensor<8xf32>, i32) {
+  %t = tensor.from_elements %seed : tensor<1xf32>
+  %r:2 = func.call @ceildivui_vf(%t, %num, %den, %dst) {hivm.vector_function}
+      : (tensor<1xf32>, vector<8xi32>, vector<8xi32>, tensor<8xf32>)
+      -> (tensor<8xf32>, i32)
+  return %r#0, %r#1 : tensor<8xf32>, i32
+}
+
+// -----
+
+// CHECK-LABEL: func.func @floordivsi_vf(
+// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
+// CHECK: vector.transfer_read %[[S]]
+// CHECK: arith.floordivsi
+// CHECK-NOT: vector.broadcast
+func.func @floordivsi_vf(%s: tensor<1xf32>, %num: vector<8xi32>,
+                         %den: vector<8xi32>,
+                         %dst: tensor<8xf32>) -> (tensor<8xf32>, i32)
+    attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %mask = vector.constant_mask [1] : vector<8xi1>
+  %v = vector.transfer_read %s[%c0], %pad, %mask {in_bounds = [true]}
+      : tensor<1xf32>, vector<8xf32>
+  %q = arith.floordivsi %num, %den : vector<8xi32>
+  %e = vector.extract %q[0] : i32 from vector<8xi32>
+  %w = vector.transfer_write %v, %dst[%c0], %mask {in_bounds = [true]}
+      : vector<8xf32>, tensor<8xf32>
+  return %w, %e : tensor<8xf32>, i32
+}
+
+// CHECK-LABEL: func.func @floordivsi_caller(
+// CHECK: tensor.from_elements
+// CHECK: call @floordivsi_vf
+func.func @floordivsi_caller(%seed: f32, %num: vector<8xi32>,
+                             %den: vector<8xi32>,
+                             %dst: tensor<8xf32>) -> (tensor<8xf32>, i32) {
+  %t = tensor.from_elements %seed : tensor<1xf32>
+  %r:2 = func.call @floordivsi_vf(%t, %num, %den, %dst) {hivm.vector_function}
+      : (tensor<1xf32>, vector<8xi32>, vector<8xi32>, tensor<8xf32>)
+      -> (tensor<8xf32>, i32)
+  return %r#0, %r#1 : tensor<8xf32>, i32
+}
+
+// -----
+
+// CHECK-LABEL: func.func @remsi_vf(
+// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
+// CHECK: vector.transfer_read %[[S]]
+// CHECK: arith.remsi
+// CHECK-NOT: vector.broadcast
+func.func @remsi_vf(%s: tensor<1xf32>, %num: vector<8xi32>, %den: vector<8xi32>,
+                    %dst: tensor<8xf32>) -> (tensor<8xf32>, i32)
+    attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %mask = vector.constant_mask [1] : vector<8xi1>
+  %v = vector.transfer_read %s[%c0], %pad, %mask {in_bounds = [true]}
+      : tensor<1xf32>, vector<8xf32>
+  %q = arith.remsi %num, %den : vector<8xi32>
+  %e = vector.extract %q[0] : i32 from vector<8xi32>
+  %w = vector.transfer_write %v, %dst[%c0], %mask {in_bounds = [true]}
+      : vector<8xf32>, tensor<8xf32>
+  return %w, %e : tensor<8xf32>, i32
+}
+
+// CHECK-LABEL: func.func @remsi_caller(
+// CHECK: tensor.from_elements
+// CHECK: call @remsi_vf
+func.func @remsi_caller(%seed: f32, %num: vector<8xi32>, %den: vector<8xi32>,
+                        %dst: tensor<8xf32>) -> (tensor<8xf32>, i32) {
+  %t = tensor.from_elements %seed : tensor<1xf32>
+  %r:2 = func.call @remsi_vf(%t, %num, %den, %dst) {hivm.vector_function}
+      : (tensor<1xf32>, vector<8xi32>, vector<8xi32>, tensor<8xf32>)
+      -> (tensor<8xf32>, i32)
+  return %r#0, %r#1 : tensor<8xf32>, i32
+}
+
+// -----
+
+// CHECK-LABEL: func.func @remui_vf(
+// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
+// CHECK: vector.transfer_read %[[S]]
+// CHECK: arith.remui
+// CHECK-NOT: vector.broadcast
+func.func @remui_vf(%s: tensor<1xf32>, %num: vector<8xi32>, %den: vector<8xi32>,
+                    %dst: tensor<8xf32>) -> (tensor<8xf32>, i32)
+    attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %mask = vector.constant_mask [1] : vector<8xi1>
+  %v = vector.transfer_read %s[%c0], %pad, %mask {in_bounds = [true]}
+      : tensor<1xf32>, vector<8xf32>
+  %q = arith.remui %num, %den : vector<8xi32>
+  %e = vector.extract %q[0] : i32 from vector<8xi32>
+  %w = vector.transfer_write %v, %dst[%c0], %mask {in_bounds = [true]}
+      : vector<8xf32>, tensor<8xf32>
+  return %w, %e : tensor<8xf32>, i32
+}
+
+// CHECK-LABEL: func.func @remui_caller(
+// CHECK: tensor.from_elements
+// CHECK: call @remui_vf
+func.func @remui_caller(%seed: f32, %num: vector<8xi32>, %den: vector<8xi32>,
+                        %dst: tensor<8xf32>) -> (tensor<8xf32>, i32) {
+  %t = tensor.from_elements %seed : tensor<1xf32>
+  %r:2 = func.call @remui_vf(%t, %num, %den, %dst) {hivm.vector_function}
+      : (tensor<1xf32>, vector<8xi32>, vector<8xi32>, tensor<8xf32>)
+      -> (tensor<8xf32>, i32)
+  return %r#0, %r#1 : tensor<8xf32>, i32
+}
+
+// -----
+
 // A dynamic source index cannot prove which element is read.
 // CHECK-LABEL: func.func @dynindex_vf(
 // CHECK-SAME: %[[S:.*]]: tensor<1xf32>
