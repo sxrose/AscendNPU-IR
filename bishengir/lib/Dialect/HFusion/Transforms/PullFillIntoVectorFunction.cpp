@@ -185,7 +185,7 @@ private:
 //===----------------------------------------------------------------------===//
 
 // No casts are introduced or accepted.
-static Value matchSingletonProducer(Value operand, Type scalarType) {
+static Value matchSingletonProducer(Value operand) {
   Operation *def = operand.getDefiningOp();
   if (!def)
     return nullptr;
@@ -200,11 +200,8 @@ static Value matchSingletonProducer(Value operand, Type scalarType) {
     return fromElements.getElements().front();
   if (auto splat = dyn_cast<tensor::SplatOp>(def))
     return splat.getInput();
-  if (auto fill = dyn_cast<linalg::FillOp>(def)) {
-    if (fill.getInputs().front().getType() != scalarType)
-      return nullptr;
+  if (auto fill = dyn_cast<linalg::FillOp>(def))
     return fill.getInputs().front();
-  }
   return nullptr;
 }
 
@@ -333,7 +330,7 @@ private:
       }
     }
 
-    Value scalar = matchSingletonProducer(operand, tensorType.getElementType());
+    Value scalar = matchSingletonProducer(operand);
     if (!scalar || scalar.getType() != tensorType.getElementType())
       return false;
 
