@@ -184,7 +184,8 @@ private:
 // Singleton producer
 //===----------------------------------------------------------------------===//
 
-// No casts are introduced or accepted.
+// The caller's exact-type check keeps every extracted scalar cast-free; a
+// cast would silently reinterpret the scalar argument.
 static Value matchSingletonProducer(Value operand) {
   Operation *def = operand.getDefiningOp();
   if (!def)
@@ -359,7 +360,8 @@ private:
     });
     rewriter.modifyOpInPlace(call, [&]() { call.setOperand(argIdx, scalar); });
 
-    // The reads still reference the tensor formal until each folds.
+    // The formal is already scalar; this tensor temp keeps the reads valid
+    // until each folds.
     tensor::FromElementsOp local;
     {
       OpBuilder::InsertionGuard guard(rewriter);
