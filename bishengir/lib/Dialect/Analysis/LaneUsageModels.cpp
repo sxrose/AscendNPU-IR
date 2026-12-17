@@ -455,7 +455,7 @@ struct TransferWriteLaneUsageModel
     if (dimSizes.size() != 1)
       return failure();
     int64_t numEnabled = dimSizes[0];
-    if (numEnabled < 0 || numEnabled > (int64_t)used.size())
+    if (numEnabled < 0 || numEnabled > static_cast<int64_t>(used.size()))
       return failure();
     // Masked-off lanes cannot contribute; [0, K) is a conservative upper
     // bound because out-of-bounds enabled lanes also write nothing.
