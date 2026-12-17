@@ -900,6 +900,35 @@ func.func @mask2_caller(%seed: f32) -> f32 {
 
 // -----
 
+// A read inside a vector.mask region is never folded: the region mask, not
+// the classifier's forms, decides the enabled lanes. The all-false region
+// mask keeps vector.mask alive through greedy folding.
+// CHECK-LABEL: func.func @maskregion_vf(
+// CHECK-SAME: %[[S:.*]]: tensor<1xf32>
+// CHECK: vector.mask
+// CHECK: vector.transfer_read %[[S]]
+// CHECK-NOT: vector.broadcast
+func.func @maskregion_vf(%s: tensor<1xf32>) -> f32 attributes {hivm.vector_function} {
+  %c0 = arith.constant 0 : index
+  %pad = arith.constant 0.0 : f32
+  %cmask = vector.constant_mask [0] : vector<1xi1>
+  %v = vector.mask %cmask { vector.transfer_read %s[%c0], %pad : tensor<1xf32>, vector<1xf32> } : vector<1xi1> -> vector<1xf32>
+  %e = vector.extract %v[0] : f32 from vector<1xf32>
+  return %e : f32
+}
+
+// CHECK-LABEL: func.func @maskregion_caller(
+// CHECK: tensor.from_elements
+// CHECK: call @maskregion_vf
+func.func @maskregion_caller(%seed: f32) -> f32 {
+  %t = tensor.from_elements %seed : tensor<1xf32>
+  %r = func.call @maskregion_vf(%t) {hivm.vector_function}
+      : (tensor<1xf32>) -> f32
+  return %r : f32
+}
+
+// -----
+
 // CHECK-LABEL: func.func @mask0_vf(
 // CHECK-SAME: %[[S:.*]]: tensor<1xf32>
 // CHECK: vector.transfer_read %[[S]]
