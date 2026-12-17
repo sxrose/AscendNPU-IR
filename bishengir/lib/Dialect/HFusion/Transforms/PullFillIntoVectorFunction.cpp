@@ -64,6 +64,7 @@ static bool isConstantMaskPrefix(vector::ConstantMaskOp constantMask,
   return dimSizes.size() == 1 &&
          cast<IntegerAttr>(dimSizes[0]).getInt() == numEnabled;
 }
+
 static bool isSingleLaneMask(Value mask) {
   auto constantMask = mask.getDefiningOp<vector::ConstantMaskOp>();
   return constantMask && isConstantMaskPrefix(constantMask, 1);
