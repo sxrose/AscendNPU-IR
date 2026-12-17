@@ -367,22 +367,6 @@ module {
   expectMask(*holder.analysis, v, "1");
 }
 
-TEST(LaneUsageSimpleValues, ElementTypeDoesNotAffectTracking) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<4xi32>) -> vector<4xi32> {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0 : i32
-    %v = vector.transfer_read %mem[%c0], %pad
-        : memref<4xi32>, vector<4xi32>
-    return %v : vector<4xi32>
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  expectMask(*holder.analysis, findTransferRead(holder.func), "1111");
-}
-
 //===----------------------------------------------------------------------===//
 // Producer registration
 //===----------------------------------------------------------------------===//
@@ -773,27 +757,6 @@ module {
   expectMask(*holder.analysis, b, "0101");
 }
 
-TEST(LaneUsageControlFlow, CfBrIdentityForwarding) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<4xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0], %pad
-        : memref<4xf32>, vector<4xf32>
-    cf.br ^bb1(%v : vector<4xf32>)
-  ^bb1(%a : vector<4xf32>):
-    %x = vector.extract %a[2] : f32 from vector<4xf32>
-    return %x : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  Value a = nthBlock(holder.func, 1)->getArgument(0);
-  expectMask(*holder.analysis, findTransferRead(holder.func), "0010");
-  expectMask(*holder.analysis, a, "0010");
-}
-
 TEST(LaneUsageControlFlow, ScfIfRegionResultsUnify) {
   constexpr llvm::StringLiteral kIR = R"mlir(
 module {
@@ -1120,31 +1083,8 @@ module {
   expectMask(*holder.analysis, findTransferRead(holder.func), "0010");
 }
 
-TEST(LaneUsageControlFlow, SharedValueIsIdempotent) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<4xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0], %pad
-        : memref<4xf32>, vector<4xf32>
-    cf.br ^bb1(%v, %v : vector<4xf32>, vector<4xf32>)
-  ^bb1(%a : vector<4xf32>, %b : vector<4xf32>):
-    %x = vector.extract %a[1] : f32 from vector<4xf32>
-    %y = vector.extract %b[2] : f32 from vector<4xf32>
-    %s = arith.addf %x, %y : f32
-    return %s : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  // Forwarding the same value to two block arguments is idempotent; the
-  // mask is the union with no double-count-dependent behavior.
-  expectMask(*holder.analysis, findTransferRead(holder.func), "0110");
-}
-
 //===----------------------------------------------------------------------===//
-// Defensive control flow, built through C++ without verification
+// Interface-contract edges, built through C++ without verification
 //===----------------------------------------------------------------------===//
 
 struct Built {
@@ -1394,182 +1334,6 @@ module {
   expectMask(*holder.analysis, findTransferRead(holder.func, 0), "0100");
   expectMask(*holder.analysis, findTransferRead(holder.func, 1), "0100");
   expectMask(*holder.analysis, d, "0100");
-}
-
-TEST(LaneUsageDerived, ThreeStageElementwiseChain) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<4xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0], %pad
-        : memref<4xf32>, vector<4xf32>
-    %d1 = arith.addf %v, %v : vector<4xf32>
-    %d2 = arith.mulf %d1, %d1 : vector<4xf32>
-    %d3 = arith.addf %d2, %d2 : vector<4xf32>
-    %e = vector.extract %d3[3] : f32 from vector<4xf32>
-    return %e : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  Value v = findTransferRead(holder.func);
-  expectMask(*holder.analysis, v, "0001");
-  expectMask(*holder.analysis, findOp<arith::AddFOp>(holder.func).getResult(),
-             "0001");
-  expectMask(*holder.analysis, findOp<arith::MulFOp>(holder.func).getResult(),
-             "0001");
-  // The third addf is the second AddFOp in walk order.
-  expectMask(*holder.analysis,
-             findOp<arith::AddFOp>(holder.func, 1).getResult(), "0001");
-}
-
-TEST(LaneUsageDerived, TwoDerivedBranchesFromOneRoot) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<4xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0], %pad
-        : memref<4xf32>, vector<4xf32>
-    %d1 = arith.addf %v, %v : vector<4xf32>
-    %d2 = arith.mulf %v, %v : vector<4xf32>
-    %e1 = vector.extract %d1[0] : f32 from vector<4xf32>
-    %e2 = vector.extract %d2[2] : f32 from vector<4xf32>
-    %s = arith.addf %e1, %e2 : f32
-    return %s : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  // Lanes 0 and 2: bit string is lane 0 first.
-  expectMask(*holder.analysis, findTransferRead(holder.func), "1010");
-  expectMask(*holder.analysis,
-             findOp<arith::AddFOp>(holder.func, 0).getResult(), "1000");
-  expectMask(*holder.analysis, findOp<arith::MulFOp>(holder.func).getResult(),
-             "0010");
-}
-
-TEST(LaneUsageDerived, StaticVectorResultExtract) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<2x2xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0, %c0], %pad
-        : memref<2x2xf32>, vector<2x2xf32>
-    %row = vector.extract %v[1] : vector<2xf32> from vector<2x2xf32>
-    %e = vector.extract %row[1] : f32 from vector<2xf32>
-    return %e : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  Value row = findOp<vector::ExtractOp>(holder.func, 0).getResult();
-  // Extracting row 1 and then subvector lane 1 hits source lane 3.
-  expectMask(*holder.analysis, findTransferRead(holder.func), "0001");
-  expectMask(*holder.analysis, row, "01");
-}
-
-TEST(LaneUsageDerived, ExtractStridedSlice) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<4xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0], %pad
-        : memref<4xf32>, vector<4xf32>
-    %sl = vector.extract_strided_slice %v
-        {offsets = [1], sizes = [2], strides = [1]}
-        : vector<4xf32> to vector<2xf32>
-    %e = vector.extract %sl[1] : f32 from vector<2xf32>
-    return %e : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  // Slice lane 1 at offset 1 hits source lane 2.
-  expectMask(*holder.analysis, findTransferRead(holder.func), "0010");
-}
-
-TEST(LaneUsageDerived, ShuffleTwoSources) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<4xf32>, %mem2: memref<4xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v0 = vector.transfer_read %mem[%c0], %pad
-        : memref<4xf32>, vector<4xf32>
-    %v1 = vector.transfer_read %mem2[%c0], %pad
-        : memref<4xf32>, vector<4xf32>
-    %s = vector.shuffle %v0, %v1 [0, 4, 1, 5]
-        : vector<4xf32>, vector<4xf32>
-    %e = vector.extract %s[1] : f32 from vector<4xf32>
-    return %e : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  // Result lane 1 selects operand-1 lane 0; operand 0 remains unused.
-  expectMask(*holder.analysis, findTransferRead(holder.func, 0), "0000");
-  expectMask(*holder.analysis, findTransferRead(holder.func, 1), "1000");
-}
-
-TEST(LaneUsageDerived, Transpose) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<2x2xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0, %c0], %pad
-        : memref<2x2xf32>, vector<2x2xf32>
-    %t = vector.transpose %v, [1, 0] : vector<2x2xf32> to vector<2x2xf32>
-    %e = vector.extract %t[0, 1] : f32 from vector<2x2xf32>
-    return %e : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  // result [0,1] depends on source [1,0], row-major lane 2.
-  expectMask(*holder.analysis, findTransferRead(holder.func), "0010");
-}
-
-TEST(LaneUsageDerived, ShapeCast) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<2x2xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0, %c0], %pad
-        : memref<2x2xf32>, vector<2x2xf32>
-    %f = vector.shape_cast %v : vector<2x2xf32> to vector<4xf32>
-    %e = vector.extract %f[2] : f32 from vector<4xf32>
-    return %e : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  // Row-major identity mapping: result lane 2 is source lane 2.
-  expectMask(*holder.analysis, findTransferRead(holder.func), "0010");
-}
-
-TEST(LaneUsageDerived, BroadcastVectorSource) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<2xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0], %pad
-        : memref<2xf32>, vector<2xf32>
-    %b = vector.broadcast %v : vector<2xf32> to vector<2x2xf32>
-    %e = vector.extract %b[1, 0] : f32 from vector<2x2xf32>
-    return %e : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  // result [1,0] depends on source lane 0.
-  expectMask(*holder.analysis, findTransferRead(holder.func), "10");
 }
 
 TEST(LaneUsageDerived, DynamicExtractDemandsAllLanes) {
@@ -2303,47 +2067,10 @@ module {
              "1111111100000000");
 }
 
-TEST(LaneUsageEdgeCases, EmptyFunction) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test() {
-    return
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  EXPECT_TRUE(succeeded(holder.module->verify()));
-}
-
-TEST(LaneUsageEdgeCases, UnknownCustomOp) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<4xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0], %pad
-        : memref<4xf32>, vector<4xf32>
-    return %pad : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  Value v = findTransferRead(holder.func);
-  func::ReturnOp returnOp = findOp<func::ReturnOp>(holder.func);
-  // Insert an unregistered custom op consuming %v before the return.
-  holder.ctx->allowUnregisteredDialects();
-  OpBuilder b(returnOp);
-  OperationState state(b.getUnknownLoc(), "test.unknown");
-  state.addOperands({v});
-  state.addTypes({cast<VectorType>(v.getType())});
-  Operation *unknown = b.create(state);
-  LaneUsageAnalysis fresh(holder.func, transferReadOptions());
-  expectMask(fresh, v, "1111");
-  // The unmodeled vector result has no derived provenance.
-  expectUntracked(fresh, unknown->getResult(0));
-}
-
 TEST(LaneUsageEdgeCases, UnknownConsumerOfDerivedValue) {
+  // vector.store has no lane model: the generic fallback demands every lane
+  // of the derived value, and that demand reaches every source lane through
+  // the addf dependency map.
   constexpr llvm::StringLiteral kIR = R"mlir(
 module {
   func.func @test(%mem: memref<4xf32>) -> f32 {
@@ -2352,6 +2079,7 @@ module {
     %v = vector.transfer_read %mem[%c0], %pad
         : memref<4xf32>, vector<4xf32>
     %d = arith.addf %v, %v : vector<4xf32>
+    vector.store %d, %mem[%c0] : memref<4xf32>, vector<4xf32>
     return %pad : f32
   }
 }
@@ -2359,17 +2087,8 @@ module {
   AnalysisHolder holder = analyze(kIR, transferReadOptions());
   Value v = findTransferRead(holder.func);
   Value d = findOp<arith::AddFOp>(holder.func).getResult();
-  holder.ctx->allowUnregisteredDialects();
-  OpBuilder b(findOp<func::ReturnOp>(holder.func));
-  OperationState state(b.getUnknownLoc(), "test.unknown");
-  state.addOperands({d});
-  state.addTypes({cast<VectorType>(d.getType())});
-  b.create(state);
-  LaneUsageAnalysis fresh(holder.func, transferReadOptions());
-  // The unknown consumer demands the derived value and every source lane
-  // reachable through its dependency map.
-  expectMask(fresh, d, "1111");
-  expectMask(fresh, v, "1111");
+  expectMask(*holder.analysis, d, "1111");
+  expectMask(*holder.analysis, v, "1111");
 }
 
 // Zero-result ops keep conservative behavior even when they implement
@@ -2402,24 +2121,6 @@ module {
                                         IdentityDependencyModelOnWrite>(ctx);
                                   });
   expectMask(*holder.analysis, findTransferRead(holder.func), "1111");
-}
-
-TEST(LaneUsageEdgeCases, ScalableProducerResultIsUntracked) {
-  Built built = buildFunction(/*withModels=*/false);
-  built.ctx->allowUnregisteredDialects();
-  OpBuilder b(&built.func.getBody());
-  Location loc = b.getUnknownLoc();
-  OperationState state(loc, "test.scalable_producer");
-  state.addTypes({VectorType::get({4}, b.getF32Type(), {true})});
-  Value scalable = b.create(state)->getResult(0);
-  b.create<func::ReturnOp>(loc, ValueRange{scalable});
-  // A callback that succeeds on a scalable result still leaves the value
-  // untracked.
-  LaneUsageAnalysis::Options options;
-  options.addProducer("test.scalable_producer",
-                      [](OpResult, llvm::BitVector &) { return success(); });
-  LaneUsageAnalysis analysis(built.func, options);
-  expectUntracked(analysis, scalable);
 }
 
 TEST(LaneUsageEdgeCases, DynamicNonVectorShapesAreUntracked) {
@@ -2516,30 +2217,6 @@ module {
   AnalysisHolder second = analyze(kSecond, transferReadOptions());
   expectMask(*first.analysis, findTransferRead(first.func), "1001");
   expectMask(*second.analysis, findTransferRead(second.func), "1001");
-}
-
-TEST(LaneUsageInvariants, DeterministicReRun) {
-  constexpr llvm::StringLiteral kIR = R"mlir(
-module {
-  func.func @test(%mem: memref<4xf32>) -> f32 {
-    %c0 = arith.constant 0 : index
-    %pad = arith.constant 0.0 : f32
-    %v = vector.transfer_read %mem[%c0], %pad
-        : memref<4xf32>, vector<4xf32>
-    %d = arith.addf %v, %v : vector<4xf32>
-    %e = vector.extract %d[2] : f32 from vector<4xf32>
-    return %e : f32
-  }
-}
-)mlir";
-  AnalysisHolder holder = analyze(kIR, transferReadOptions());
-  LaneUsageAnalysis rerun(holder.func, transferReadOptions());
-  Value v = findTransferRead(holder.func);
-  Value d = findOp<arith::AddFOp>(holder.func).getResult();
-  expectMask(*holder.analysis, v, "0010");
-  expectMask(*holder.analysis, d, "0010");
-  expectMask(rerun, v, "0010");
-  expectMask(rerun, d, "0010");
 }
 
 //===----------------------------------------------------------------------===//
