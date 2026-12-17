@@ -1,5 +1,5 @@
-// RUN: bishengir-opt %s --hfusion-pull-fill-into-vector-function --split-input-file --verify-each | FileCheck %s
-// RUN: bishengir-opt %s --hfusion-pull-fill-into-vector-function --hfusion-simplify-vf-arg --split-input-file --verify-each | FileCheck %s --check-prefix=SIMP
+// RUN: bishengir-opt %s --hfusion-pull-scalar-inputs-into-vector-function --split-input-file --verify-each | FileCheck %s
+// RUN: bishengir-opt %s --hfusion-pull-scalar-inputs-into-vector-function --hfusion-simplify-vf-arg --split-input-file --verify-each | FileCheck %s --check-prefix=SIMP
 
 // The label-logit branch of the cross-entropy kernel: both singleton inputs
 // become scalars, both reads fold into broadcasts, and only the output write

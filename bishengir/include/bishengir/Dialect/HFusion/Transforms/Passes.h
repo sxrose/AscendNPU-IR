@@ -290,8 +290,8 @@ std::unique_ptr<Pass> createSimplifyVFArgsPass();
 std::unique_ptr<Pass>
 createMergeVecScopePass(const MergeVecScopeOptions &options = {});
 
-/// Create a pass to pull constant fills into vector function.
-std::unique_ptr<Pass> createPullFillIntoVectorFunctionPass();
+/// Create a pass to pull scalar inputs into vector functions.
+std::unique_ptr<Pass> createPullScalarInputsIntoVectorFunctionPass();
 
 // Create a pass to vectorize hfusion ops.
 std::unique_ptr<Pass>

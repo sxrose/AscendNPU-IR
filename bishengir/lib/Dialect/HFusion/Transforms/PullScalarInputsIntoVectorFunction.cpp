@@ -1,4 +1,4 @@
-//===- PullFillIntoVectorFunction.cpp - Pull fill ops into VF -------------===//
+//===- PullScalarInputsIntoVectorFunction.cpp - Pull scalar inputs into VF ===//
 //
 // Part of the BiShengIR Project, under the Apache License v2.0 with LLVM
 // Exceptions. See https://llvm.org/LICENSE.txt for license information.
@@ -39,7 +39,7 @@
 #include "mlir/Transforms/GreedyPatternRewriteDriver.h"
 
 namespace mlir {
-#define GEN_PASS_DEF_PULLFILLINTOVECTORFUNCTION
+#define GEN_PASS_DEF_PULLSCALARINPUTSINTOVECTORFUNCTION
 #include "bishengir/Dialect/HFusion/Transforms/Passes.h.inc"
 } // namespace mlir
 
@@ -210,9 +210,8 @@ static Value matchSingletonProducer(Value operand) {
 // The greedy call pattern
 //===----------------------------------------------------------------------===//
 
-struct PullScalarInputsIntoVectorFunction
-    : public OpRewritePattern<func::CallOp> {
-  PullScalarInputsIntoVectorFunction(MLIRContext *ctx, ModuleOp module)
+struct PullScalarInputsPattern : public OpRewritePattern<func::CallOp> {
+  PullScalarInputsPattern(MLIRContext *ctx, ModuleOp module)
       : OpRewritePattern<func::CallOp>(ctx), module(module) {}
 
   LogicalResult matchAndRewrite(func::CallOp call,
@@ -422,9 +421,11 @@ private:
   ModuleOp module;
 };
 
-struct PullFillIntoVectorFunction
-    : public impl::PullFillIntoVectorFunctionBase<PullFillIntoVectorFunction> {
-  using Base = impl::PullFillIntoVectorFunctionBase<PullFillIntoVectorFunction>;
+struct PullScalarInputsIntoVectorFunction
+    : public impl::PullScalarInputsIntoVectorFunctionBase<
+          PullScalarInputsIntoVectorFunction> {
+  using Base = impl::PullScalarInputsIntoVectorFunctionBase<
+      PullScalarInputsIntoVectorFunction>;
 
   // The models travel with the pass so both bishengir-opt and
   // bishengir-compile receive them through the dependent-dialect registry.
@@ -435,8 +436,8 @@ struct PullFillIntoVectorFunction
 
   void runOnOperation() override {
     RewritePatternSet patterns(&getContext());
-    patterns.add<PullScalarInputsIntoVectorFunction>(patterns.getContext(),
-                                                     getOperation());
+    patterns.add<PullScalarInputsPattern>(patterns.getContext(),
+                                          getOperation());
 
     if (failed(applyPatternsGreedily(getOperation(), std::move(patterns))))
       signalPassFailure();
@@ -445,6 +446,7 @@ struct PullFillIntoVectorFunction
 
 } // namespace
 
-std::unique_ptr<Pass> mlir::hfusion::createPullFillIntoVectorFunctionPass() {
-  return std::make_unique<PullFillIntoVectorFunction>();
+std::unique_ptr<Pass>
+mlir::hfusion::createPullScalarInputsIntoVectorFunctionPass() {
+  return std::make_unique<PullScalarInputsIntoVectorFunction>();
 }

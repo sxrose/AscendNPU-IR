@@ -536,8 +536,8 @@ hfusionAutoVectorizePipeline(OpPassManager &pm,
     // Eliminate VFFusion outline
     pm.addPass(mlir::createInlinerPass());
   }
-  // Run after Inliner so constant fills can be pulled into the VF callee.
-  pm.addPass(createPullFillIntoVectorFunctionPass());
+  // Run after Inliner so scalar inputs can be pulled into the VF callee.
+  pm.addPass(createPullScalarInputsIntoVectorFunctionPass());
   pm.addPass(createSimplifyVFArgsPass());
   pm.addPass(createLoopInvariantSubsetHoistingPass());
   canonicalizationPipeline(pm, hfusionOptions);
