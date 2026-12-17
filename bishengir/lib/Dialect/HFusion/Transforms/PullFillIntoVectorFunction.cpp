@@ -364,8 +364,8 @@ private:
     {
       OpBuilder::InsertionGuard guard(rewriter);
       rewriter.setInsertionPointToStart(&callee.getBody().front());
-      local = rewriter.create<tensor::FromElementsOp>(
-          scalar.getLoc(), tensorType, ValueRange{arg});
+      local = rewriter.create<tensor::FromElementsOp>(arg.getLoc(), tensorType,
+                                                      ValueRange{arg});
       rewriter.replaceAllUsesExcept(arg, local, local);
     }
 
