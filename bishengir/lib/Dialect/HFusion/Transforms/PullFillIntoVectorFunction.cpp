@@ -78,8 +78,8 @@ static ReadKind classifySingletonRead(vector::TransferReadOp read,
   if (vec.getElementType() != scalarType)
     return ReadKind::Reject;
   // One register: the read must lower to a single broadcast.
-  if ((int64_t)vec.getNumElements() * vec.getElementTypeBitWidth() >
-      (int64_t)hfusion::util::VL * 8)
+  if (vec.getNumElements() * vec.getElementTypeBitWidth() >
+      static_cast<int64_t>(hfusion::util::VL) * 8)
     return ReadKind::Reject;
   if (read.getIndices().size() != 1 ||
       !matchPattern(read.getIndices().front(), m_Zero()))
